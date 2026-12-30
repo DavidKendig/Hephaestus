@@ -4,3 +4,4 @@
 # Batch files are happiest with CRLF
 *.bat text eol=crlf
 *.cmd text eol=crlf
+scripts/appimage/AppRun text eol=lf

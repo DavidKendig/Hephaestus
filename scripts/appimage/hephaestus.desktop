@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Hephaestus
+Comment=Run a local AI server and open its admin screen
+Exec=hephaestus
+Icon=hephaestus
+Terminal=true
+Categories=Utility;

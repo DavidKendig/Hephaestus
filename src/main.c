@@ -11,6 +11,7 @@ static const char usage[] =
     "  --port N      port of the admin screen (default 7860)\n"
     "  --root DIR    folder that holds engine, contexts and data (default: found from the program's folder)\n"
     "  --data DIR    folder for models, settings and logs (default: data in the root folder)\n"
+    "  --engine-root DIR  look for engine and engine-media here instead of under --root\n"
     "  --load        load the model that was used last\n"
     "  --no-open     do not open the admin screen in the browser\n"
     "  --version\n";
@@ -45,7 +46,7 @@ int main(int argc, char **argv) {
     hp_console_utf8();
 
     char root[1024];
-    const char *data = NULL;
+    const char *data = NULL, *engine_root = NULL;
     int port = 7860;
     bool load = false, open = true;
     find_root(root, sizeof root);
@@ -69,6 +70,9 @@ int main(int argc, char **argv) {
         } else if (!strcmp(arg, "--data") && value) {
             data = value;
             i++;
+        } else if (!strcmp(arg, "--engine-root") && value) {
+            engine_root = value;
+            i++;
         } else if (!strcmp(arg, "--load")) load = true;
         else if (!strcmp(arg, "--no-open")) open = false;
         else if (!strcmp(arg, "--version")) {
@@ -81,7 +85,7 @@ int main(int argc, char **argv) {
     }
 
     hp_err e = {0};
-    hp_app *app = hp_app_open(&(hp_app_cfg){root, data}, &e);
+    hp_app *app = hp_app_open(&(hp_app_cfg){root, data, engine_root}, &e);
     if (!app) {
         fprintf(stderr, "Hephaestus could not start: %s\n", e.msg);
         return 1;

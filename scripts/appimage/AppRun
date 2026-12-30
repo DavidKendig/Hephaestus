@@ -1,0 +1,19 @@
+#!/bin/sh
+set -eu
+app=${APPDIR:-$(dirname "$0")}
+bin=$app/usr/bin/hephaestus
+case "${1:-}" in
+    --version|--help) exec "$bin" "$@" ;;
+esac
+
+# The mount point is read-only and changes with each launch.
+umask 077
+root=${XDG_DATA_HOME:-"$HOME/.local/share"}/Hephaestus
+mkdir -p "$root/contexts"
+for file in "$app"/usr/share/hephaestus/contexts/*.md; do
+    dest=$root/contexts/${file##*/}
+    if [ ! -e "$dest" ]; then
+        cp -n "$file" "$dest"
+    fi
+done
+exec "$bin" --root "$root" --engine-root "$app/usr/lib/hephaestus" "$@"

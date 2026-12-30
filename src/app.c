@@ -25,7 +25,6 @@ static void defaults(hp_app *a) {
     };
     memcpy(a->modes, modes, sizeof modes);
     a->opts = (hp_load_opts){.ctx = 16384, .vram_reserve_mib = 1024, .draft_tokens = -1, .memory = HP_LIGHT};
-    hp_snprintf(a->contexts_dir, sizeof a->contexts_dir, "%s/contexts", a->root);
 }
 
 typedef struct range {
@@ -157,7 +156,12 @@ static void load_config(hp_app *a) {
         }
     }
     for (int i = 0; i < HP_N_MODES; i++) if (!a->modes[i].note && !strcmp(a->modes[i].id, hp_jstr(j, "mode", ""))) a->mode = i;
-    hp_strcpy(a->contexts_dir, sizeof a->contexts_dir, hp_jstr(j, "contexts_dir", a->contexts_dir));
+    const char *contexts = hp_jstr(j, "contexts_dir", NULL);
+    if (contexts && *contexts && strlen(contexts) < sizeof a->contexts_dir) {
+        hp_strcpy(a->contexts_dir, sizeof a->contexts_dir, contexts);
+    } else if (contexts) {
+        hp_log(HP_LOG_WARN, "%s: Invalid contexts folder. Using the default.", a->config_path);
+    }
     for (int k = 0; k < HP_KINDS; k++) hp_strcpy(a->last_model[k], sizeof a->last_model[k], hp_jstr(j, last_keys[k], ""));
     hp_json_free(j);
     hp_buf_free(&b);
@@ -592,9 +596,13 @@ hp_app *hp_app_open(const hp_app_cfg *cfg, hp_err *e) {
     // A truncated directory can name a different, existing folder. Fail before creating anything there.
     bool data_ok = cfg->data_dir ? *cfg->data_dir && hp_strcpy(a->data_dir, sizeof a->data_dir, cfg->data_dir)
                                  : hp_snprintf(a->data_dir, sizeof a->data_dir, "%s/data", a->root);
-    if (!data_ok || !hp_snprintf(a->engine_dir, sizeof a->engine_dir, "%s/engine", a->root) ||
-        !hp_snprintf(a->media_engine_dir, sizeof a->media_engine_dir, "%s/engine-media", a->root)) {
-        hp_fail(e, "bad_path", "The root or data folder path is empty or too long.");
+    char resolved[1024];
+    const char *engines = cfg->engine_root ? resolved : a->root;
+    if (!data_ok || (cfg->engine_root && (!*cfg->engine_root || !hp_abspath(cfg->engine_root, resolved, sizeof resolved))) ||
+        !hp_snprintf(a->contexts_dir, sizeof a->contexts_dir, "%s/contexts", a->root) ||
+        !hp_snprintf(a->engine_dir, sizeof a->engine_dir, "%s/engine", engines) ||
+        !hp_snprintf(a->media_engine_dir, sizeof a->media_engine_dir, "%s/engine-media", engines)) {
+        hp_fail(e, "bad_path", "The root, engine or data folder path is empty or too long.");
         goto fail;
     }
     char logs[1100], cache[1100], log[1200], made[1024];

@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.DavidKendig.Hephaestus</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>Apache-2.0</project_license>
+  <name>Hephaestus</name>
+  <summary>Run AI models locally from a browser</summary>
+  <description>
+    <p>Start a local server for chat, coding, images and short videos. Download a model from the admin screen, edit its instructions and watch memory use while it runs.</p>
+    <p>The AppImage includes CPU engines for text and media. Models are downloaded separately.</p>
+  </description>
+  <launchable type="desktop-id">io.github.DavidKendig.Hephaestus.desktop</launchable>
+  <url type="homepage">https://github.com/DavidKendig/Hephaestus</url>
+</component>

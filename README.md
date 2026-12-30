@@ -4,6 +4,19 @@ Runs an AI on a company's own computer. One small C program downloads the model 
 
 **Hephaestus supports Qwen4 chat, code as text, images and short videos.** Music is planned. There are no user accounts yet. The program answers only on the computer it runs on.
 
+## Start the Linux AppImage
+
+On x86-64 Linux, make the file executable and run it from a terminal.
+
+```sh
+chmod +x Hephaestus-0.1.0-x86_64.AppImage
+./Hephaestus-0.1.0-x86_64.AppImage
+```
+
+The admin screen opens at http://127.0.0.1:7860. Press Ctrl+C in the terminal to stop the server. Use `--no-open` to skip opening the browser. If FUSE is unavailable, start it with `APPIMAGE_EXTRACT_AND_RUN=1 ./Hephaestus-0.1.0-x86_64.AppImage`.
+
+The AppImage includes both CPU engines. Download models separately from **Models**. It saves settings, logs, models and editable contexts in `$XDG_DATA_HOME/Hephaestus` (normally `~/.local/share/Hephaestus`). To use separately installed engines, pass `--engine-root /path/to/folder` pointing to the parent of `engine` and `engine-media`. The host supplies glibc, libcurl, libstdc++ and libgomp. Compatibility with older distributions depends on the build system.
+
 ## Start it on Windows
 
 You need Windows 10 or 11, about 40 GB of free disk space and, for good speed, an NVIDIA card with 8 GB or more: RTX 20 series or newer, with driver 580 or newer. To build it, install the free [Build Tools for Visual Studio](https://visualstudio.microsoft.com/downloads/#build-tools-for-visual-studio) with "Desktop development with C++".
@@ -162,6 +175,18 @@ Build with `./scripts/build.sh` and install the chat engine with `./scripts/get-
 
 - **Linux:** the whole program was built and run on Ubuntu 24.04 with the CPU engine, including answers from Qwen4. It has not been run there with a graphics card.
 - **macOS** has an untested chat build. The image and video engine is unavailable on macOS.
+
+### Build and test the AppImage
+
+On x86-64 Linux, install the normal build dependencies plus ImageMagick 7 (`magick`), tar, a ZIP extractor and [appimagetool](https://github.com/AppImage/appimagetool). Put appimagetool on PATH or set `APPIMAGETOOL` to its executable path. Set `APPIMAGE_RUNTIME` to a local x86-64 AppImage runtime to avoid fetching one during packaging.
+
+```sh
+./scripts/appimage.sh
+(cd dist && sha256sum -c Hephaestus-0.1.0-x86_64.AppImage.sha256)
+python3 tests/test_appimage.py dist/Hephaestus-0.1.0-x86_64.AppImage
+```
+
+Packaging uses the engine installer to verify both CPU archives. Set `ARCHIVES` to the directory containing previously downloaded archives for an offline build with a local runtime. The smoke test runs twice in a temporary data folder and checks the UI, API, metrics, settings and edited contexts without downloading models.
 
 ## Research
 

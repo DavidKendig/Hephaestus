@@ -42,6 +42,7 @@ typedef struct hp_app {
 typedef struct hp_app_cfg {
     const char *root;            // holds engine/, contexts/ and data/
     const char *data_dir;        // NULL: root/data
+    const char *engine_root;     // NULL: use root for engine/ and engine-media/
 } hp_app_cfg;
 
 hp_app *hp_app_open(const hp_app_cfg *cfg, hp_err *e);

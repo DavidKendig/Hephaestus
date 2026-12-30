@@ -262,7 +262,7 @@ static void add_media(const char *repo) {
 
 static void start(void) {
     hp_err e = {0};
-    app = hp_app_open(&(hp_app_cfg){root, NULL}, &e);
+    app = hp_app_open(&(hp_app_cfg){.root = root}, &e);
     if (app) http = hp_http_start(&(hp_http_cfg){.max_body = 1 << 20, .max_conns = 32, .handler = hp_app_handle, .ud = app}, &e);
     if (!app || !http) {
         fprintf(stderr, "%s\n", e.msg);
@@ -922,8 +922,10 @@ int main(int argc, char **argv) {
     char long_path[1100];
     memset(long_path, 'x', sizeof long_path - 1);
     long_path[sizeof long_path - 1] = 0;
-    CHECK(!hp_app_open(&(hp_app_cfg){root, long_path}, &err) && !strcmp(err.code, "bad_path"));
-    CHECK(!hp_app_open(&(hp_app_cfg){root, ""}, &err) && !strcmp(err.code, "bad_path"));
+    CHECK(!hp_app_open(&(hp_app_cfg){.root = root, .data_dir = long_path}, &err) && !strcmp(err.code, "bad_path"));
+    CHECK(!hp_app_open(&(hp_app_cfg){.root = root, .data_dir = ""}, &err) && !strcmp(err.code, "bad_path"));
+    CHECK(!hp_app_open(&(hp_app_cfg){.root = root, .engine_root = long_path}, &err) && !strcmp(err.code, "bad_path"));
+    CHECK(!hp_app_open(&(hp_app_cfg){.root = root, .engine_root = ""}, &err) && !strcmp(err.code, "bad_path"));
     char contexts[1100];
     CHECK(hp_snprintf(contexts, sizeof contexts, "%s/contexts", root) && hp_mkdirs(contexts));
     file("contexts/general.md", "# General\n\nBe brief.\n");
@@ -946,6 +948,13 @@ int main(int argc, char **argv) {
     test_draw_metrics();
     test_settings();
     test_older_config();
+    stop();
+    // A corrupt saved path must not silently select a different, truncated folder.
+    char config[1200];
+    CHECK(hp_snprintf(config, sizeof config, "{\"contexts_dir\":\"%s\"}", long_path));
+    file("data/config.json", config);
+    start();
+    CHECK_STR(app->contexts_dir, contexts);
     stop();
     remove_test_dir();
     hp_buf_free(&answer);
