@@ -1,0 +1,223 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>Hephaestus</title>
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="app.css">
+<script src="app.js" defer blocking="render"></script>
+</head>
+<body>
+<button type="button" class="skip" id="skip">Skip to the content</button>
+<p class="vh" id="live" role="status"></p>
+
+<svg hidden>
+  <symbol id="i-chat" viewBox="0 0 24 24"><path class="t" d="M12 4c5 0 9 3.4 9 7.6s-4 7.6-9 7.6c-1.2 0-2.3-.2-3.4-.5L4 20l1.2-3.6C3.8 15 3 13.4 3 11.6 3 7.4 7 4 12 4z"/><path d="M8.5 11.6h.01M12 11.6h.01M15.5 11.6h.01"/></symbol>
+  <symbol id="i-code" viewBox="0 0 24 24"><rect class="t" x="3" y="4.5" width="18" height="15" rx="3.5"/><path d="M8.8 9.5 6.5 12l2.3 2.5M15.2 9.5l2.3 2.5-2.3 2.5M12.8 9l-1.6 6"/></symbol>
+  <symbol id="i-image" viewBox="0 0 24 24"><rect class="t" x="3" y="4" width="18" height="16" rx="3.5"/><circle cx="8.5" cy="9" r="1.5"/><path d="M4 17.5l4.6-4.3 3.3 3 3.6-4.4 5.2 5.4"/></symbol>
+  <symbol id="i-video" viewBox="0 0 24 24"><rect class="t" x="2.5" y="6" width="13" height="12" rx="3"/><path d="M15.5 10.7 21.5 7.5v9l-6-3.2"/></symbol>
+  <symbol id="i-music" viewBox="0 0 24 24"><circle class="t" cx="6.5" cy="17.5" r="2.7"/><circle class="t" cx="17.3" cy="15.5" r="2.7"/><path d="M9.2 17.5V6.2L20 4v11.5"/></symbol>
+  <symbol id="i-models" viewBox="0 0 24 24"><path class="t" d="M12 3.5 21 8l-9 4.5L3 8z"/><path d="M3 12.2l9 4.5 9-4.5M3 16.3l9 4.5 9-4.5"/></symbol>
+  <symbol id="i-context" viewBox="0 0 24 24"><path class="t" d="M6.5 3H13l6 6v10a2 2 0 0 1-2 2H6.5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"/><path d="M13 3.2V9h5.8M8.5 13h7M8.5 16.5h4.5"/></symbol>
+  <symbol id="i-performance" viewBox="0 0 24 24"><rect class="t" x="3" y="3" width="18" height="18" rx="5"/><path d="M6.5 12.5H9l2-4.5 2.5 8 2-4h2"/></symbol>
+  <symbol id="i-settings" viewBox="0 0 24 24"><circle class="t" cx="9.5" cy="7.5" r="2.5"/><circle class="t" cx="14.5" cy="16.5" r="2.5"/><path d="M4 7.5h3M12 7.5h8M4 16.5h8M17 16.5h3"/></symbol>
+  <symbol id="i-speed" viewBox="0 0 24 24"><path class="t" d="M3.5 18.5a9.5 9.5 0 1 1 17 0z"/><path d="M12 14.8l3.5-4.5"/></symbol>
+  <symbol id="i-gpu" viewBox="0 0 24 24"><rect class="t" x="2.5" y="5.5" width="19" height="11.5" rx="2.5"/><circle cx="8.7" cy="11.25" r="3"/><path d="M15.5 9v4.5M18.5 9v4.5M6 17v2.5M10 17v2.5M14 17v2.5"/></symbol>
+  <symbol id="i-ram" viewBox="0 0 24 24"><rect class="t" x="2.5" y="6.5" width="19" height="8.5" rx="2"/><path d="M6.5 9.5V12M10.2 9.5V12M13.8 9.5V12M17.5 9.5V12M5 15v2.5M9.7 15v2.5M14.3 15v2.5M19 15v2.5"/></symbol>
+  <symbol id="i-cpu" viewBox="0 0 24 24"><rect class="t" x="6" y="6" width="12" height="12" rx="3"/><rect x="10" y="10" width="4" height="4" rx="1"/><path d="M9.5 2.5V6M14.5 2.5V6M9.5 18v3.5M14.5 18v3.5M2.5 9.5H6M2.5 14.5H6M18 9.5h3.5M18 14.5h3.5"/></symbol>
+  <symbol id="i-pc" viewBox="0 0 24 24"><rect class="t" x="3" y="4" width="18" height="12.5" rx="2.5"/><path d="M8.5 20.5h7M12 16.5v4"/></symbol>
+  <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v11M7 10.5l5 5 5-5M4.5 20h15"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><rect class="t" x="8.5" y="8.5" width="11.5" height="11.5" rx="2.5"/><path d="M15.5 5.7A2 2 0 0 0 13.5 4h-7A2.5 2.5 0 0 0 4 6.5v7a2 2 0 0 0 1.7 2"/></symbol>
+  <symbol id="i-again" viewBox="0 0 24 24"><path d="M19.5 12.5a7.5 7.5 0 1 1-2.2-5.8L19.5 9M19.5 4.5V9H15"/></symbol>
+  <symbol id="i-new" viewBox="0 0 24 24"><path class="t" d="M12 4c5 0 9 3.4 9 7.6s-4 7.6-9 7.6c-1.2 0-2.3-.2-3.4-.5L4 20l1.2-3.6C3.8 15 3 13.4 3 11.6 3 7.4 7 4 12 4z"/><path d="M12 8.6v6M9 11.6h6"/></symbol>
+  <symbol id="i-up" viewBox="0 0 24 24"><path d="M12 19V5.5M6 11.5l6-6 6 6"/></symbol>
+  <symbol id="i-stop" viewBox="0 0 24 24"><rect class="t" x="7" y="7" width="10" height="10" rx="2"/></symbol>
+  <symbol id="i-more" viewBox="0 0 24 24"><path d="M6.5 9.5 12 15l5.5-5.5"/></symbol>
+  <symbol id="mark" viewBox="0 0 1024 1024"><rect width="1024" height="1024" rx="224" fill="#14181f"/><path fill="#ee3e38" d="M512 260L588 470L512 600L436 470ZM512 600L636 540L700 660L512 760L324 660L388 540Z"/></symbol>
+</svg>
+
+<header class="top">
+  <div class="brand"><h1 class="vh">Hephaestus</h1><svg class="mark" aria-hidden="true"><use href="#mark"/></svg>
+    <svg class="word" viewBox="0 0 115 24" width="115" height="24" aria-hidden="true"><path d="M9.09 18V11.36Q9.09 10.38 8.48 9.78Q7.88 9.17 6.94 9.17Q6.3 9.17 5.8 9.44Q5.31 9.72 5.03 10.21Q4.75 10.71 4.75 11.36L3.42 10.7Q3.42 9.33 4 8.31Q4.58 7.28 5.61 6.71Q6.64 6.13 7.96 6.13Q9.31 6.13 10.34 6.7Q11.36 7.28 11.93 8.28Q12.5 9.28 12.5 10.6V18ZM1.34 18V0.61H4.75V18ZM19.52 18.26Q17.66 18.26 16.21 17.48Q14.77 16.7 13.94 15.32Q13.1 13.93 13.1 12.19Q13.1 10.45 13.92 9.08Q14.73 7.71 16.14 6.91Q17.54 6.11 19.28 6.11Q20.98 6.11 22.28 6.86Q23.59 7.61 24.33 8.93Q25.07 10.24 25.07 11.92Q25.07 12.24 25.04 12.57Q25 12.91 24.91 13.33L15.01 13.36V10.93L23.4 10.9L21.97 11.92Q21.94 10.9 21.63 10.22Q21.32 9.54 20.73 9.18Q20.15 8.83 19.29 8.83Q18.39 8.83 17.72 9.23Q17.06 9.64 16.7 10.38Q16.34 11.12 16.34 12.15Q16.34 13.19 16.73 13.95Q17.11 14.71 17.82 15.11Q18.53 15.52 19.5 15.52Q20.37 15.52 21.08 15.22Q21.79 14.92 22.32 14.32L24.25 16.26Q23.39 17.25 22.18 17.75Q20.96 18.26 19.52 18.26ZM32.42 18.24Q31.2 18.24 30.21 17.76Q29.21 17.27 28.6 16.43Q27.99 15.58 27.92 14.49V9.97Q27.99 8.89 28.61 8.01Q29.23 7.14 30.22 6.64Q31.22 6.13 32.42 6.13Q34.06 6.13 35.33 6.93Q36.61 7.72 37.34 9.09Q38.08 10.46 38.08 12.2Q38.08 13.93 37.34 15.29Q36.61 16.66 35.33 17.45Q34.06 18.24 32.42 18.24ZM25.84 22.89V6.37H29.26V9.39L28.68 12.22L29.21 15.04V22.89ZM31.82 15.13Q32.64 15.13 33.27 14.76Q33.89 14.38 34.25 13.71Q34.61 13.05 34.61 12.18Q34.61 11.32 34.25 10.65Q33.89 9.99 33.27 9.62Q32.64 9.24 31.83 9.24Q31.01 9.24 30.38 9.61Q29.75 9.99 29.4 10.65Q29.05 11.32 29.05 12.18Q29.05 13.05 29.4 13.71Q29.74 14.38 30.37 14.76Q31.01 15.13 31.82 15.13ZM46.7 18V11.36Q46.7 10.38 46.09 9.78Q45.49 9.17 44.54 9.17Q43.9 9.17 43.41 9.44Q42.92 9.72 42.64 10.21Q42.36 10.71 42.36 11.36L41.03 10.7Q41.03 9.33 41.61 8.31Q42.19 7.28 43.22 6.71Q44.25 6.13 45.57 6.13Q46.92 6.13 47.94 6.7Q48.97 7.28 49.54 8.28Q50.11 9.28 50.11 10.6V18ZM38.95 18V0.61H42.36V18ZM56.33 18.24Q54.74 18.24 53.47 17.45Q52.21 16.66 51.48 15.29Q50.75 13.93 50.75 12.2Q50.75 10.46 51.48 9.09Q52.21 7.72 53.47 6.93Q54.74 6.13 56.33 6.13Q57.55 6.13 58.51 6.61Q59.48 7.1 60.07 7.95Q60.67 8.8 60.73 9.88V14.49Q60.67 15.58 60.08 16.43Q59.49 17.27 58.52 17.76Q57.55 18.24 56.33 18.24ZM57 15.13Q58.25 15.13 59.01 14.31Q59.78 13.48 59.78 12.19Q59.78 11.32 59.43 10.65Q59.09 9.99 58.46 9.62Q57.84 9.24 57.01 9.24Q56.19 9.24 55.57 9.62Q54.95 9.99 54.58 10.66Q54.22 11.32 54.22 12.19Q54.22 13.05 54.58 13.71Q54.94 14.38 55.56 14.76Q56.19 15.13 57 15.13ZM59.62 18V14.88L60.15 12.04L59.62 9.23V6.37H62.99V18ZM70.23 18.26Q68.37 18.26 66.93 17.48Q65.48 16.7 64.65 15.32Q63.82 13.93 63.82 12.19Q63.82 10.45 64.63 9.08Q65.45 7.71 66.85 6.91Q68.26 6.11 69.99 6.11Q71.69 6.11 72.99 6.86Q74.3 7.61 75.04 8.93Q75.79 10.24 75.79 11.92Q75.79 12.24 75.75 12.57Q75.71 12.91 75.62 13.33L65.72 13.36V10.93L74.11 10.9L72.68 11.92Q72.65 10.9 72.34 10.22Q72.03 9.54 71.44 9.18Q70.86 8.83 70 8.83Q69.1 8.83 68.44 9.23Q67.77 9.64 67.41 10.38Q67.06 11.12 67.06 12.15Q67.06 13.19 67.44 13.95Q67.82 14.71 68.53 15.11Q69.24 15.52 70.21 15.52Q71.08 15.52 71.79 15.22Q72.5 14.92 73.03 14.32L74.96 16.26Q74.11 17.25 72.89 17.75Q71.67 18.26 70.23 18.26ZM80.67 18.29Q79.66 18.29 78.69 18.02Q77.72 17.75 76.9 17.27Q76.08 16.79 75.49 16.13L77.47 14.12Q78.06 14.78 78.85 15.12Q79.64 15.46 80.59 15.46Q81.29 15.46 81.66 15.26Q82.04 15.05 82.04 14.66Q82.04 14.21 81.62 13.96Q81.2 13.72 80.54 13.54Q79.88 13.36 79.16 13.14Q78.43 12.92 77.76 12.54Q77.1 12.16 76.69 11.49Q76.28 10.81 76.28 9.76Q76.28 8.64 76.84 7.82Q77.4 7 78.43 6.53Q79.46 6.07 80.86 6.07Q82.31 6.07 83.53 6.57Q84.74 7.08 85.52 8.09L83.53 10.09Q82.99 9.45 82.32 9.17Q81.64 8.89 80.94 8.89Q80.27 8.89 79.93 9.09Q79.6 9.29 79.6 9.65Q79.6 10.05 80.01 10.28Q80.42 10.5 81.08 10.68Q81.74 10.85 82.46 11.08Q83.19 11.32 83.84 11.73Q84.5 12.13 84.92 12.81Q85.33 13.49 85.33 14.57Q85.33 16.28 84.07 17.28Q82.82 18.29 80.67 18.29ZM87.98 18V1.55H91.39V18ZM85.31 9.31V6.37H94.06V9.31ZM99.74 18.26Q98.18 18.26 96.96 17.6Q95.75 16.94 95.06 15.78Q94.38 14.62 94.38 13.11V6.37H97.79V13.06Q97.79 13.72 98.02 14.19Q98.25 14.66 98.69 14.92Q99.13 15.17 99.74 15.17Q100.64 15.17 101.16 14.62Q101.67 14.06 101.67 13.06V6.37H105.08V13.11Q105.08 14.64 104.4 15.8Q103.72 16.96 102.52 17.61Q101.31 18.26 99.74 18.26ZM110.53 18.29Q109.52 18.29 108.55 18.02Q107.58 17.75 106.76 17.27Q105.94 16.79 105.35 16.13L107.33 14.12Q107.92 14.78 108.71 15.12Q109.49 15.46 110.44 15.46Q111.15 15.46 111.52 15.26Q111.89 15.05 111.89 14.66Q111.89 14.21 111.47 13.96Q111.05 13.72 110.4 13.54Q109.74 13.36 109.01 13.14Q108.28 12.92 107.62 12.54Q106.96 12.16 106.55 11.49Q106.13 10.81 106.13 9.76Q106.13 8.64 106.69 7.82Q107.25 7 108.28 6.53Q109.31 6.07 110.71 6.07Q112.17 6.07 113.38 6.57Q114.6 7.08 115.37 8.09L113.39 10.09Q112.85 9.45 112.17 9.17Q111.5 8.89 110.79 8.89Q110.13 8.89 109.79 9.09Q109.45 9.29 109.45 9.65Q109.45 10.05 109.87 10.28Q110.28 10.5 110.94 10.68Q111.59 10.85 112.32 11.08Q113.04 11.32 113.7 11.73Q114.36 12.13 114.77 12.81Q115.19 13.49 115.19 14.57Q115.19 16.28 113.93 17.28Q112.67 18.29 110.53 18.29Z"/></svg></div>
+  <nav aria-label="Pages" id="nav"><a href="#/try"><svg class="icon" aria-hidden="true"><use href="#i-chat"/></svg><span>Try it</span></a><a href="#/models"><svg class="icon" aria-hidden="true"><use href="#i-models"/></svg><span>Models</span></a><a href="#/context"><svg class="icon" aria-hidden="true"><use href="#i-context"/></svg><span>Context</span></a><a href="#/performance"><svg class="icon" aria-hidden="true"><use href="#i-performance"/></svg><span>Performance</span></a><a href="#/settings"><svg class="icon" aria-hidden="true"><use href="#i-settings"/></svg><span>Settings</span></a></nav>
+  <div class="pill"><span class="lamp" id="st-lamp"></span><p><strong id="st-word">Connecting</strong><span id="st-model"></span></p></div>
+  <button type="button" id="st-btn" hidden></button>
+  <div class="warmup" id="st-bar" role="progressbar" aria-label="Loading the model" aria-valuemin="0" aria-valuemax="100" hidden><span></span></div>
+</header>
+
+<div id="notices"></div>
+
+<main id="main" tabindex="-1">
+<noscript>This page needs JavaScript. Turn it on in the browser and load the page again.</noscript>
+
+<div class="panel setup" id="setup" hidden>
+  <h2>Set up your first AI</h2>
+  <ol id="setup-steps"></ol>
+</div>
+
+<section class="try" id="v-try" aria-label="Try it" hidden>
+  <aside class="side" aria-label="AIs and live readings">
+    <h2>Your AIs</h2>
+    <div id="keys" role="group" aria-label="Choose the active AI"></div>
+    <section aria-label="Right now"><h3 class="cap">Right now</h3><div class="readout" id="readout"></div></section>
+  </aside>
+  <div class="talk">
+    <h2 class="vh" id="h-try">Try it</h2>
+    <div class="logs" id="logs"></div>
+    <form class="composer" id="try-form" novalidate>
+      <div class="notice" id="next" role="status" hidden><p id="next-text"></p><button type="button" id="next-go"></button></div>
+      <textarea id="try-text" rows="1" placeholder="Write a message" aria-label="Your message"></textarea>
+      <div class="tools">
+        <div class="for" id="for-chat">
+          <button type="button" class="round" id="try-new" title="New conversation" aria-label="New conversation"><svg class="icon" aria-hidden="true"><use href="#i-new"/></svg></button>
+          <label class="ghost" title="Longer thinking gives better answers to hard questions and takes more time."><svg class="icon" aria-hidden="true"><use href="#i-settings"/></svg><span>Thinking</span><select id="try-effort"></select></label>
+          <a class="ghost" href="#/context" title="The master context: standing instructions that the AI reads before every conversation"><svg class="icon" aria-hidden="true"><use href="#i-context"/></svg><span class="vh">Master context:</span><span id="try-ctx">none</span></a>
+        </div>
+        <div class="for" id="for-make" hidden>
+          <label class="ghost"><span>Size</span><select id="make-size"></select></label>
+          <label class="ghost" id="make-length"><span>Length</span><select id="make-secs"></select></label>
+          <label class="ghost" title="Use the same AI, seed, description and size to repeat a result. Leave the seed empty for a new one every time."><span>Seed</span><input type="number" id="make-seed" min="0" max="9007199254740991" step="1" placeholder="random"></label>
+        </div>
+        <div class="phase" id="phase"><span class="lamp"></span><span id="phase-text"></span><span class="bar" id="phase-bar" role="progressbar" aria-label="Progress" aria-valuemin="0" aria-valuemax="100" hidden><span></span></span></div>
+        <button type="button" id="try-stop" hidden><svg class="icon" aria-hidden="true"><use href="#i-stop"/></svg>Stop</button>
+        <button type="submit" class="main" id="make-go"></button>
+        <button type="submit" class="main send" id="try-send" title="Send" aria-label="Send"><svg class="icon" aria-hidden="true"><use href="#i-up"/></svg></button>
+      </div>
+    </form>
+  </div>
+</section>
+
+<section class="view" id="v-models" aria-label="Models" hidden>
+  <h2 id="h-models" tabindex="-1">Models</h2>
+  <div class="panel" id="downloads-box" hidden>
+    <h3><svg class="icon" aria-hidden="true"><use href="#i-download"/></svg>Downloads</h3>
+    <ul class="rows" id="downloads"></ul>
+  </div>
+  <div class="panel">
+    <h3><svg class="icon" aria-hidden="true"><use href="#i-pc"/></svg>On this computer</h3>
+    <p class="muted" id="installed-none">No model is installed yet. Get one below.</p>
+    <ul class="rows" id="installed"></ul>
+    <dl class="facts" id="loaded-facts" hidden></dl>
+  </div>
+  <div class="panel">
+    <h3><svg class="icon" aria-hidden="true"><use href="#i-models"/></svg>Get a chat model from Hugging Face</h3>
+    <p class="hint">Hugging Face is the public library where most open models are published. This search finds models for chat and code. After the download the model works without the internet.</p>
+    <form class="line" id="hf-form">
+      <label for="hf-repo">Repository</label>
+      <input id="hf-repo" value="unsloth/Qwen4-35B-A3B-GGUF" autocomplete="off" spellcheck="false" aria-describedby="hf-msg">
+      <button type="submit" class="main" id="hf-go">Show packs</button>
+    </form>
+    <p class="msg" id="hf-msg" role="alert"></p>
+    <div id="hf-result" hidden>
+      <div id="hf-pick" hidden></div>
+      <h4 id="hf-all">All packs</h4>
+      <p class="hint">Every pack is the same model, saved with a different precision. The number after Q says how many bits are kept for each value: a bigger number is closer to the original and needs more disk space and memory. The letters behind it (S, M, L, XL) are smaller and larger versions of the same step.</p>
+      <ul class="rows packs" id="packs"></ul>
+    </div>
+  </div>
+  <div class="panel">
+    <h3 id="h-media" tabindex="-1"><svg class="icon" aria-hidden="true"><use href="#i-image"/></svg>Image and video AIs</h3>
+    <p class="hint">Each one is a fixed set of files from Hugging Face that was tried with this program. After the download it works without the internet.</p>
+    <p class="problem" id="media-engine" hidden></p>
+    <ul class="rows" id="media"></ul>
+  </div>
+</section>
+
+<section class="view" id="v-context" aria-label="Master context" hidden>
+  <h2>Master context</h2>
+  <div class="panel">
+    <p class="hint lead">A master context is a text file with standing instructions, such as who you are and how to answer, that the AI reads before every conversation.</p>
+    <div class="uses" id="uses"></div>
+    <div class="folder">
+      <p>Folder: <code id="ctx-dir"></code></p>
+      <button type="button" id="dir-open">Change folder</button>
+      <form class="line" id="dir-form" hidden>
+        <label for="dir-path">New folder</label>
+        <input id="dir-path" autocomplete="off" spellcheck="false" aria-describedby="dir-msg">
+        <button type="submit" class="main">Use this folder</button>
+        <button type="button" id="dir-cancel">Cancel</button>
+      </form>
+      <p class="msg" id="dir-msg" role="alert"></p><p class="msg" id="ctx-err" role="alert"></p>
+    </div>
+  </div>
+  <div class="panel desk">
+    <div class="files">
+      <div class="fhead"><h3>Files</h3><button type="button" id="file-new">New file</button></div>
+      <form class="newfile" id="new-form" hidden>
+        <label for="new-name">Name of the new file</label>
+        <input id="new-name" autocomplete="off" spellcheck="false" placeholder="sales-team.md" aria-describedby="new-msg">
+        <p class="msg" id="new-msg" role="alert"></p>
+        <button type="submit" class="main">Create</button><button type="button" id="new-cancel">Cancel</button>
+      </form>
+      <p class="muted" id="files-none" hidden>There are no Markdown files in this folder yet. Create the first one.</p>
+      <ul id="files"></ul>
+    </div>
+    <div class="editor" id="editor" hidden>
+      <div class="fhead"><h3 id="ed-name"></h3><span class="muted" id="ed-state"></span></div>
+      <div class="problem" id="clash" role="alert" hidden>
+        <p><b>Someone else changed this file.</b> Your text below is untouched, but not saved yet. Choose which version to keep.</p>
+        <div class="acts"><button type="button" id="cf-mine">Replace it with mine</button><button type="button" id="cf-copy">Save mine as a new file</button><button type="button" id="cf-theirs">Take the version on the disk</button></div>
+        <details><summary>Show the version on the disk<svg class="icon" aria-hidden="true"><use href="#i-more"/></svg></summary><pre id="cf-disk" tabindex="0"></pre></details>
+      </div>
+      <textarea id="ed-text" aria-labelledby="ed-name"></textarea>
+      <div class="acts"><button type="button" class="main" id="ed-save">Save</button><button type="button" id="ed-undo">Discard changes</button><span class="muted" id="ed-size"></span></div>
+      <p class="msg" id="ed-msg" role="alert"></p>
+    </div>
+    <p class="muted" id="ed-none"><svg class="icon" aria-hidden="true"><use href="#i-context"/></svg>Choose a file to read or change it. Changes count from the next message on.</p>
+  </div>
+</section>
+
+<section class="view" id="v-performance" aria-label="Performance" hidden>
+  <div class="head"><h2>Performance</h2><p class="muted">The last two minutes. Point at a chart to read one moment, or select it and use the arrow keys.</p></div>
+  <div class="meters" id="meters">
+    <div class="meter model"><h3><svg class="icon" aria-hidden="true"><use href="#i-models"/></svg>Model</h3><p class="name" id="m-name"></p><dl class="facts" id="m-facts"></dl></div>
+  </div>
+  <details class="panel" id="samples"><summary>Show these numbers as a table<svg class="icon" aria-hidden="true"><use href="#i-more"/></svg></summary>
+    <button type="button" id="samples-now">Update the table</button>
+    <div class="scroll" tabindex="0" role="region" aria-label="Measurements"><table id="samples-table"></table></div>
+  </details>
+  <div class="panel">
+    <h3><svg class="icon" aria-hidden="true"><use href="#i-speed"/></svg>Benchmark</h3>
+    <p class="hint">For chat models. Reads and writes a fixed amount of text a few times, so that two settings can be compared fairly. Change a setting, reload the model and run it again. Other requests wait while it runs.</p>
+    <form class="line" id="bench-form">
+      <label>Tokens to read <input type="number" id="b-prompt" value="512" min="16" max="32768" required></label>
+      <label>Tokens to write <input type="number" id="b-gen" value="128" min="8" max="2048" required></label>
+      <label>Runs <input type="number" id="b-runs" value="3" min="1" max="10" required></label>
+      <button type="submit" class="main" id="b-go">Run benchmark</button>
+      <button type="button" id="b-stop" hidden>Cancel</button>
+      <span class="bar" id="b-bar" role="progressbar" aria-label="Benchmark" aria-valuemin="0" aria-valuemax="100" hidden><span></span></span>
+    </form>
+    <p class="muted" id="b-why"></p><p class="msg" id="b-msg" role="alert"></p><p class="msg" id="b-err" role="alert"></p>
+    <div class="scroll" id="b-scroll" tabindex="0" role="region" aria-label="Benchmark results" hidden><table>
+      <thead><tr><th>Model<th>Writing, tokens/s<th>Reading, tokens/s<th>First token after<th>Memory<th>Drafting<th>RAM held<th>RAM with file pages<th>VRAM<th>CPU<th>GPU<th>Test</tr></thead>
+      <tbody id="b-rows"></tbody></table></div>
+  </div>
+</section>
+
+<section class="view" id="v-settings" aria-label="Settings" hidden>
+  <div class="head"><h2>Settings</h2><label class="look">Appearance <select id="look"><option value="dark">Dark</option><option value="light">Light</option><option value="system">Like the system</option></select></label></div>
+  <div class="panel">
+    <h3><svg class="icon" aria-hidden="true"><use href="#i-models"/></svg>Loading the model</h3>
+    <p class="hint">Changes are saved at once and count from the next time the model is loaded.</p>
+    <div id="set-load"></div>
+  </div>
+  <div class="panel">
+    <h3><svg class="icon" aria-hidden="true"><use href="#i-chat"/></svg>Answers</h3>
+    <p class="hint">For chat and code. These count from the next message on, without reloading.</p>
+    <div id="set-modes"></div>
+  </div>
+  <div class="panel">
+    <h3><svg class="icon" aria-hidden="true"><use href="#i-pc"/></svg>This computer</h3>
+    <dl class="facts" id="pc"></dl>
+  </div>
+</section>
+</main>
+
+<dialog id="ask" aria-labelledby="ask-h" aria-describedby="ask-p">
+  <h2 id="ask-h"></h2><p id="ask-p"></p>
+  <div class="acts"><button type="button" class="danger" id="ask-yes"></button><button type="button" id="ask-no">Go back</button></div>
+</dialog>
+</body>
+</html>

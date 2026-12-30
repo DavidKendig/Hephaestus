@@ -1,0 +1,33 @@
+﻿source_type,model_or_id,engine,hardware,reported_RAM_GB_or_GiB,workload,prompt_tokens_s,decode_tokens_s,first_token_s,caveat,source
+maintainer,M5N,Strata 0.2.42,RTX 3070 8 GB,,64K suite,727.7,55.5,,PP64K and plain decode columns. Host RAM unspecified.,https://github.com/Niko1221/Strata/releases/tag/v0.2.42
+maintainer,M5L,Strata 0.2.42,RTX 3070 8 GB,,64K suite,1004.4,62.4,,PP64K and plain decode columns. Host RAM unspecified.,https://github.com/Niko1221/Strata/releases/tag/v0.2.42
+maintainer,M5N,Strata 0.2.42,RTX 3080 10 GB,,64K suite,725.6,56.9,,PP64K and plain decode columns. Host RAM unspecified.,https://github.com/Niko1221/Strata/releases/tag/v0.2.42
+maintainer,M5L,Strata 0.2.42,RTX 3080 10 GB,,64K suite,1078.2,80.8,,PP64K and plain decode columns. Host RAM unspecified.,https://github.com/Niko1221/Strata/releases/tag/v0.2.42
+maintainer,M5N,Strata 0.2.42,RTX 5070 12 GB,,64K suite,1509.4,79.8,,PP64K and plain decode columns. Host RAM unspecified.,https://github.com/Niko1221/Strata/releases/tag/v0.2.42
+maintainer,M5L,Strata 0.2.42,RTX 5070 12 GB,,64K suite,1903.4,112.9,,PP64K and plain decode columns. Host RAM unspecified.,https://github.com/Niko1221/Strata/releases/tag/v0.2.42
+maintainer,M5N,Strata 0.2.44,RTX 5070 12 GB,,60K/64K suite,2385,85.3,,Plain decode. Separate release from the three-card comparison.,https://github.com/Niko1221/Strata/releases/tag/v0.2.44
+community,Qwen4 Compact v2,Strata 0.2.30,RTX 3070 8 GB OC,32,"fresh chat, 32K configured",,52,,i9-9900K. Different generated lengths and engine routes. Q4C is v3 with a chosen table.,https://github.com/Niko1221/Strata/issues/9641
+community,Qwen4 Compact v3,Strata 0.2.30,RTX 3070 8 GB OC,32,"fresh chat, 32K configured",,40,,i9-9900K. Different generated lengths and engine routes. Q4C is v3 with a chosen table.,https://github.com/Niko1221/Strata/issues/9641
+community,Qwen4 Compact v3,Strata 0.2.30,RTX 3070 8 GB OC,32,"fresh chat, 32K configured",,36.4,,i9-9900K. Different generated lengths and engine routes. Q4C is v3 with a chosen table.,https://github.com/Niko1221/Strata/issues/9641
+community,Q4I,Strata 0.2.28,RTX 5070 12 GB,32,"10K target, median of 3",,145.4,2.37,Ryzen 7 7800X3D. Different offload choices. Other lengths had missing or early results. No reasoning for timed request.,https://github.com/Niko1221/Strata/issues/8421
+community,Q4I,llama.cpp build 12977,RTX 5070 12 GB,32,"10K target, median of 3",,52.9,25.09,Ryzen 7 7800X3D. Different offload choices. Other lengths had missing or early results. No reasoning for timed request.,https://github.com/Niko1221/Strata/issues/8421
+community,Q383XXS,Strata 0.1.44.1,RTX 3070 Laptop 8 GB,63.3,short,,37,0.95,Ryzen 7 5800H. Warm model. One slot. Thinking off. Laptop only.,https://github.com/Niko1221/Strata/issues/5082
+community,Q383XXS,Strata 0.1.44.1,RTX 3070 Laptop 8 GB,63.3,4K,289.6,,13.93,Ryzen 7 5800H. Warm model. One slot. Thinking off. Laptop only.,https://github.com/Niko1221/Strata/issues/5082
+community,Q383XXS,Strata 0.1.44.1,RTX 3070 Laptop 8 GB,63.3,16K,319.3,,50.36,Ryzen 7 5800H. Warm model. One slot. Thinking off. Laptop only.,https://github.com/Niko1221/Strata/issues/5082
+community,Q382XS,Strata engine 0.1.73,RTX 3080 10 GB,63.9,short,,91.5,0.72,Ryzen 9 5900X. Thinking on. TTFT includes reasoning. Two of three requests hit the 512-token cap at each long length.,https://github.com/Niko1221/Strata/issues/8697
+community,Q382XS,Strata engine 0.1.73,RTX 3080 10 GB,63.9,4K,887.8,91.3,4.64,Ryzen 9 5900X. Thinking on. TTFT includes reasoning. Two of three requests hit the 512-token cap at each long length.,https://github.com/Niko1221/Strata/issues/8697
+community,Q382XS,Strata engine 0.1.73,RTX 3080 10 GB,63.9,16K,1479.5,83.2,11.11,Ryzen 9 5900X. Thinking on. TTFT includes reasoning. Two of three requests hit the 512-token cap at each long length.,https://github.com/Niko1221/Strata/issues/8697
+maintainer,Q382XS,Strata engine 0.1.26,RTX 5070 12 GB,64,"short decode, 32K prompt rate",2090,79,,Ryzen 5 7600. Prompt and decode columns are from different lengths.,https://github.com/Niko1221/Strata/blob/v0.2.44/docs/MODELS.md
+maintainer,Q383XXS,Strata engine 0.1.26,RTX 5070 12 GB,64,"short decode, 32K prompt rate",1750,62,,Ryzen 5 7600. Prompt and decode columns are from different lengths.,https://github.com/Niko1221/Strata/blob/v0.2.44/docs/MODELS.md
+maintainer,Q383S,Strata engine 0.1.26,RTX 5070 12 GB,64,"short decode, 32K prompt rate",1620,53,,Ryzen 5 7600. Prompt and decode columns are from different lengths.,https://github.com/Niko1221/Strata/blob/v0.2.44/docs/MODELS.md
+community,HY40,Strata 0.2.18,RTX 5070 12 GB,64,short chat,,22.2,0.81,i7-12700K. Legacy SQ-64. Superseded engine.,https://github.com/Niko1221/Strata/issues/6555
+community,HY40,Strata 0.2.18,RTX 5070 12 GB,64,16K fresh,412.4,,40.09,Legacy engine. No correctness check.,https://github.com/Niko1221/Strata/issues/6555
+maintainer,HY41,Strata 0.2.43,RTX 5070 12 GB,,4K,444,9.9,,"IQ2_CH, plain decode. RAM unspecified.",https://github.com/Niko1221/Strata/releases/tag/v0.2.43
+maintainer,HY41,Strata 0.2.43,RTX 5070 12 GB,,8K,498,11.7,,"IQ2_CH, plain decode. RAM unspecified.",https://github.com/Niko1221/Strata/releases/tag/v0.2.43
+maintainer,HY41,Strata 0.2.43,RTX 5070 12 GB,,128K,341,11.2,,"IQ2_CH, plain decode. RAM unspecified.",https://github.com/Niko1221/Strata/releases/tag/v0.2.43
+maintainer,Qwen3.5-397B IQ2_XXS,WinMoE,RTX 3070 Laptop 8 GB,40,K=10 cold CPU,,0.44,,Samsung 980. Different settings and K. Do not equate K=3 with full routing or assume identical Q397 file.,https://github.com/idan82labs/WinMoE
+maintainer,Qwen3.5-397B IQ2_XXS,WinMoE,RTX 3070 Laptop 8 GB,40,K=3 CUDA,,1.9,,Samsung 980. Different settings and K. Do not equate K=3 with full routing or assume identical Q397 file.,https://github.com/idan82labs/WinMoE
+community,DS763,Strata 0.2.42,reported 3060 Laptop 12 GB,32,"cold code, draft auto off",,3.9,,"Unusual GPU identification. Five routed experts in faster mode. Single request, 200 tokens. Low confidence.",https://github.com/Niko1221/Strata/issues/11544
+community,DS763,Strata 0.2.40,2x RTX 3090 24 GB,64,31 tokens,0.2,,,Pathological storage. About 157 s prompt processing. This is a failure case.,https://github.com/Niko1221/Strata/issues/11320
+maintainer,K25Q family,QES 2.7,Ryzen AI MAX+ 395,128,128 generated,,0.4321,,Unified memory. Not a discrete GPU result.,https://github.com/nigelhutch/nh-applied-qes
+maintainer probe,Kimi K2.6 mixed pack,MoE-Direct historical,RTX 5080 16 GB,32,probe,,1.03,,Gen5 NVMe. 447 GB pack is different from K26. Not a release-gate pass.,https://github.com/tmxkzm1925-max/MoE-Direct

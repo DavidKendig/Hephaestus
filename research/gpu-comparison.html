@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hephaestus | Mistral 5 Nano performance on three desktops</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;color:var(--foreground,CanvasText);font:14px/1.45 var(--font-sans,system-ui,sans-serif)}
+main{max-width:840px;margin:0 auto}
+h2{font-size:18px;letter-spacing:-.025em;line-height:1.25;margin:0 0 5px}
+.sub,.meta,small{color:var(--muted-foreground,#6b7280);font-size:12px}
+.sub{margin:0 0 12px}
+input{position:absolute;opacity:0;width:1px;height:1px}
+label{display:inline-block;cursor:pointer;padding:6px 12px;border-radius:var(--radius,8px);font-size:12px;font-weight:550;color:var(--muted-foreground,#535c68);border:1px solid var(--border,#d0d5db)}
+input:checked+label{border-color:var(--foreground,CanvasText);color:var(--foreground,CanvasText);background:var(--secondary,#e6edf5)}
+input:focus-visible+label{outline:2px solid var(--ring,#3567bc);outline-offset:2px}
+.legend{display:flex;gap:5px 20px;flex-wrap:wrap;font-size:12px;margin:16px 0 11px}
+.legend span{display:flex;gap:6px;align-items:center}
+i,b{display:block;background:var(--chart-1,#127d73);border-radius:3px}
+i{width:11px;height:11px}
+.alt{background:var(--chart-2,#7c69c7)}
+section{display:none}
+#decode:checked~.decode,#prompt:checked~.prompt{display:block}
+.row{display:grid;align-items:center;grid-template-columns:94px minmax(0,1fr);gap:12px;height:62px}
+.gpu{font-size:13px;font-weight:620}
+small{display:block;font-weight:400}
+.track{display:grid;row-gap:6px;padding-right:56px;font:12px/16px var(--font-mono,ui-monospace,monospace);font-variant-numeric:tabular-nums}
+b{position:relative;width:var(--v);height:16px}
+b span{position:absolute;left:100%;padding-left:7px;font-weight:600}
+.meta{border-top:1px solid var(--border,#d0d5db);margin:9px 0 0;padding-top:10px}
+a{color:inherit;text-underline-offset:2px}
+@media(max-width:425px){.row{grid-template-columns:77px minmax(0,1fr);gap:4px}.legend{gap:4px 12px}label{padding:5px 8px}.track{font-size:11px;padding-right:51px}.gpu{font-size:12px}}
+</style>
+</head>
+<body><main>
+<h2>Mistral 5 Nano on three desktop GPUs</h2>
+<p class="sub">Tokens per second · Strata 0.2.42 · Higher is faster</p>
+<input type="radio" id="decode" name="phase" checked><label for="decode">Generating text</label>
+<input type="radio" id="prompt" name="phase"><label for="prompt">Reading a 64K prompt</label>
+<div class="legend"><span><i></i>IQ3_S · 39.97 GB</span><span><i class="alt"></i>IQ2_XXS · 28.14 GB</span></div>
+<section class="decode" aria-label="Plain generation tokens per second">
+<div class="row"><div class="gpu">RTX 3070<small>8 GB VRAM</small></div><div class="track"><b style="--v:46.250%"><span>55.5</span></b><b class="alt" style="--v:52.000%"><span>62.4</span></b></div></div>
+<div class="row"><div class="gpu">RTX 3080<small>10 GB VRAM</small></div><div class="track"><b style="--v:47.417%"><span>56.9</span></b><b class="alt" style="--v:67.333%"><span>80.8</span></b></div></div>
+<div class="row"><div class="gpu">RTX 5070<small>12 GB VRAM</small></div><div class="track"><b style="--v:66.500%"><span>79.8</span></b><b class="alt" style="--v:94.083%"><span>112.9</span></b></div></div>
+</section>
+<section class="prompt" aria-label="Prompt processing tokens per second">
+<div class="row"><div class="gpu">RTX 3070<small>8 GB VRAM</small></div><div class="track"><b style="--v:36.385%"><span>727.7</span></b><b class="alt" style="--v:50.220%"><span>1,004.4</span></b></div></div>
+<div class="row"><div class="gpu">RTX 3080<small>10 GB VRAM</small></div><div class="track"><b style="--v:36.280%"><span>725.6</span></b><b class="alt" style="--v:53.910%"><span>1,078.2</span></b></div></div>
+<div class="row"><div class="gpu">RTX 5070<small>12 GB VRAM</small></div><div class="track"><b style="--v:75.470%"><span>1,509.4</span></b><b class="alt" style="--v:95.170%"><span>1,903.4</span></b></div></div>
+</section>
+<p class="meta"><a href="https://github.com/Niko1221/Strata/releases/tag/v0.2.42">Strata’s published tests</a> used plain decoding for the generation figures. The host RAM for each card was unspecified. The smaller <a href="https://huggingface.co/ISTA-DASLab/NemoChonk-Nano-95B-A7B-Preview-GSQ-RCO-GGUF">weight pack</a> scored lower on the quantizer’s five-task average. <a href="https://huggingface.co/mistralai/NemoChonk-Nano-95B-A7B-Preview/blob/main/LICENSE.md">Hosting terms apply.</a></p>
+</main></body></html>

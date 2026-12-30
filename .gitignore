@@ -1,18 +1,15 @@
-# Python
+/build/
+/engine/
+/data/
+/engine-media/
+/engine.new*/
+/engine.previous.*/
+/engine-media.new*/
+/engine-media.previous.*/
+*.gguf
+*.safetensors
+*.log
 __pycache__/
 *.pyc
 .venv/
-backend/data/
-
-# Node / Electron
-node_modules/
-frontend/dist/
-frontend/out/
-
-# Model weights
-*.safetensors
-*.gguf
-
-# Misc
 .DS_Store
-*.log

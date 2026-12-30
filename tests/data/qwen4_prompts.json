@@ -1,0 +1,438 @@
+[
+ {
+  "effort": "off",
+  "master": "",
+  "messages": [
+   {
+    "role": "user",
+    "content": "Hello"
+   }
+  ],
+  "expect": "<|im_start|>system\nReasoning effort is set to off.<|im_end|>\n<|im_start|>user\nHello<|im_end|>\n<|im_start|>assistant\n<think></think>"
+ },
+ {
+  "effort": "off",
+  "master": "You are the assistant of a bakery.\n\n- Be brief.\n",
+  "messages": [
+   {
+    "role": "user",
+    "content": "Hello"
+   }
+  ],
+  "expect": "<|im_start|>system\nReasoning effort is set to off.<|im_end|>\n<|im_start|>system\nYou are the assistant of a bakery.\n\n- Be brief.\n<|im_end|>\n<|im_start|>user\nHello<|im_end|>\n<|im_start|>assistant\n<think></think>"
+ },
+ {
+  "effort": "off",
+  "master": "",
+  "messages": [
+   {
+    "role": "system",
+    "content": "Answer in German."
+   },
+   {
+    "role": "user",
+    "content": "Hello"
+   }
+  ],
+  "expect": "<|im_start|>system\nReasoning effort is set to off.<|im_end|>\n<|im_start|>system\nAnswer in German.<|im_end|>\n<|im_start|>user\nHello<|im_end|>\n<|im_start|>assistant\n<think></think>"
+ },
+ {
+  "effort": "off",
+  "master": "Master",
+  "messages": [
+   {
+    "role": "developer",
+    "content": "Developer text"
+   },
+   {
+    "role": "user",
+    "content": "  spaces stay  "
+   },
+   {
+    "role": "assistant",
+    "content": "Hi!",
+    "reasoning_content": "The user greets me."
+   },
+   {
+    "role": "user",
+    "content": "Bye"
+   }
+  ],
+  "expect": "<|im_start|>system\nReasoning effort is set to off.<|im_end|>\n<|im_start|>system\nMaster<|im_end|>\n<|im_start|>system\nDeveloper text<|im_end|>\n<|im_start|>user\n  spaces stay  <|im_end|>\n<|im_start|>assistant\n<think>The user greets me.</think>Hi!<|im_end|>\n<|im_start|>user\nBye<|im_end|>\n<|im_start|>assistant\n<think></think>"
+ },
+ {
+  "effort": "off",
+  "master": "",
+  "messages": [
+   {
+    "role": "user",
+    "content": "a"
+   },
+   {
+    "role": "assistant",
+    "content": "b"
+   },
+   {
+    "role": "user",
+    "content": "c"
+   },
+   {
+    "role": "assistant",
+    "content": "",
+    "reasoning_content": "only a thought"
+   },
+   {
+    "role": "user",
+    "content": "d"
+   }
+  ],
+  "expect": "<|im_start|>system\nReasoning effort is set to off.<|im_end|>\n<|im_start|>user\na<|im_end|>\n<|im_start|>assistant\n<think></think>b<|im_end|>\n<|im_start|>user\nc<|im_end|>\n<|im_start|>assistant\n<think>only a thought</think><|im_end|>\n<|im_start|>user\nd<|im_end|>\n<|im_start|>assistant\n<think></think>"
+ },
+ {
+  "effort": "off",
+  "master": "Grüße 🥖 日本語",
+  "messages": [
+   {
+    "role": "user",
+    "content": "Ünïcödé 🎉\r\n\ttab"
+   },
+   {
+    "role": "assistant",
+    "content": "```c\nint x;\n```",
+    "reasoning_content": "code"
+   },
+   {
+    "role": "user",
+    "content": ""
+   }
+  ],
+  "expect": "<|im_start|>system\nReasoning effort is set to off.<|im_end|>\n<|im_start|>system\nGrüße 🥖 日本語<|im_end|>\n<|im_start|>user\nÜnïcödé 🎉\r\n\ttab<|im_end|>\n<|im_start|>assistant\n<think>code</think>```c\nint x;\n```<|im_end|>\n<|im_start|>user\n<|im_end|>\n<|im_start|>assistant\n<think></think>"
+ },
+ {
+  "effort": "low",
+  "master": "",
+  "messages": [
+   {
+    "role": "user",
+    "content": "Hello"
+   }
+  ],
+  "expect": "<|im_start|>system\nReasoning effort is set to low.<|im_end|>\n<|im_start|>user\nHello<|im_end|>\n<|im_start|>assistant\n<think>"
+ },
+ {
+  "effort": "low",
+  "master": "You are the assistant of a bakery.\n\n- Be brief.\n",
+  "messages": [
+   {
+    "role": "user",
+    "content": "Hello"
+   }
+  ],
+  "expect": "<|im_start|>system\nReasoning effort is set to low.<|im_end|>\n<|im_start|>system\nYou are the assistant of a bakery.\n\n- Be brief.\n<|im_end|>\n<|im_start|>user\nHello<|im_end|>\n<|im_start|>assistant\n<think>"
+ },
+ {
+  "effort": "low",
+  "master": "",
+  "messages": [
+   {
+    "role": "system",
+    "content": "Answer in German."
+   },
+   {
+    "role": "user",
+    "content": "Hello"
+   }
+  ],
+  "expect": "<|im_start|>system\nReasoning effort is set to low.<|im_end|>\n<|im_start|>system\nAnswer in German.<|im_end|>\n<|im_start|>user\nHello<|im_end|>\n<|im_start|>assistant\n<think>"
+ },
+ {
+  "effort": "low",
+  "master": "Master",
+  "messages": [
+   {
+    "role": "developer",
+    "content": "Developer text"
+   },
+   {
+    "role": "user",
+    "content": "  spaces stay  "
+   },
+   {
+    "role": "assistant",
+    "content": "Hi!",
+    "reasoning_content": "The user greets me."
+   },
+   {
+    "role": "user",
+    "content": "Bye"
+   }
+  ],
+  "expect": "<|im_start|>system\nReasoning effort is set to low.<|im_end|>\n<|im_start|>system\nMaster<|im_end|>\n<|im_start|>system\nDeveloper text<|im_end|>\n<|im_start|>user\n  spaces stay  <|im_end|>\n<|im_start|>assistant\n<think>The user greets me.</think>Hi!<|im_end|>\n<|im_start|>user\nBye<|im_end|>\n<|im_start|>assistant\n<think>"
+ },
+ {
+  "effort": "low",
+  "master": "",
+  "messages": [
+   {
+    "role": "user",
+    "content": "a"
+   },
+   {
+    "role": "assistant",
+    "content": "b"
+   },
+   {
+    "role": "user",
+    "content": "c"
+   },
+   {
+    "role": "assistant",
+    "content": "",
+    "reasoning_content": "only a thought"
+   },
+   {
+    "role": "user",
+    "content": "d"
+   }
+  ],
+  "expect": "<|im_start|>system\nReasoning effort is set to low.<|im_end|>\n<|im_start|>user\na<|im_end|>\n<|im_start|>assistant\n<think></think>b<|im_end|>\n<|im_start|>user\nc<|im_end|>\n<|im_start|>assistant\n<think>only a thought</think><|im_end|>\n<|im_start|>user\nd<|im_end|>\n<|im_start|>assistant\n<think>"
+ },
+ {
+  "effort": "low",
+  "master": "Grüße 🥖 日本語",
+  "messages": [
+   {
+    "role": "user",
+    "content": "Ünïcödé 🎉\r\n\ttab"
+   },
+   {
+    "role": "assistant",
+    "content": "```c\nint x;\n```",
+    "reasoning_content": "code"
+   },
+   {
+    "role": "user",
+    "content": ""
+   }
+  ],
+  "expect": "<|im_start|>system\nReasoning effort is set to low.<|im_end|>\n<|im_start|>system\nGrüße 🥖 日本語<|im_end|>\n<|im_start|>user\nÜnïcödé 🎉\r\n\ttab<|im_end|>\n<|im_start|>assistant\n<think>code</think>```c\nint x;\n```<|im_end|>\n<|im_start|>user\n<|im_end|>\n<|im_start|>assistant\n<think>"
+ },
+ {
+  "effort": "high",
+  "master": "",
+  "messages": [
+   {
+    "role": "user",
+    "content": "Hello"
+   }
+  ],
+  "expect": "<|im_start|>system\nReasoning effort is set to high.<|im_end|>\n<|im_start|>user\nHello<|im_end|>\n<|im_start|>assistant\n<think>"
+ },
+ {
+  "effort": "high",
+  "master": "You are the assistant of a bakery.\n\n- Be brief.\n",
+  "messages": [
+   {
+    "role": "user",
+    "content": "Hello"
+   }
+  ],
+  "expect": "<|im_start|>system\nReasoning effort is set to high.<|im_end|>\n<|im_start|>system\nYou are the assistant of a bakery.\n\n- Be brief.\n<|im_end|>\n<|im_start|>user\nHello<|im_end|>\n<|im_start|>assistant\n<think>"
+ },
+ {
+  "effort": "high",
+  "master": "",
+  "messages": [
+   {
+    "role": "system",
+    "content": "Answer in German."
+   },
+   {
+    "role": "user",
+    "content": "Hello"
+   }
+  ],
+  "expect": "<|im_start|>system\nReasoning effort is set to high.<|im_end|>\n<|im_start|>system\nAnswer in German.<|im_end|>\n<|im_start|>user\nHello<|im_end|>\n<|im_start|>assistant\n<think>"
+ },
+ {
+  "effort": "high",
+  "master": "Master",
+  "messages": [
+   {
+    "role": "developer",
+    "content": "Developer text"
+   },
+   {
+    "role": "user",
+    "content": "  spaces stay  "
+   },
+   {
+    "role": "assistant",
+    "content": "Hi!",
+    "reasoning_content": "The user greets me."
+   },
+   {
+    "role": "user",
+    "content": "Bye"
+   }
+  ],
+  "expect": "<|im_start|>system\nReasoning effort is set to high.<|im_end|>\n<|im_start|>system\nMaster<|im_end|>\n<|im_start|>system\nDeveloper text<|im_end|>\n<|im_start|>user\n  spaces stay  <|im_end|>\n<|im_start|>assistant\n<think>The user greets me.</think>Hi!<|im_end|>\n<|im_start|>user\nBye<|im_end|>\n<|im_start|>assistant\n<think>"
+ },
+ {
+  "effort": "high",
+  "master": "",
+  "messages": [
+   {
+    "role": "user",
+    "content": "a"
+   },
+   {
+    "role": "assistant",
+    "content": "b"
+   },
+   {
+    "role": "user",
+    "content": "c"
+   },
+   {
+    "role": "assistant",
+    "content": "",
+    "reasoning_content": "only a thought"
+   },
+   {
+    "role": "user",
+    "content": "d"
+   }
+  ],
+  "expect": "<|im_start|>system\nReasoning effort is set to high.<|im_end|>\n<|im_start|>user\na<|im_end|>\n<|im_start|>assistant\n<think></think>b<|im_end|>\n<|im_start|>user\nc<|im_end|>\n<|im_start|>assistant\n<think>only a thought</think><|im_end|>\n<|im_start|>user\nd<|im_end|>\n<|im_start|>assistant\n<think>"
+ },
+ {
+  "effort": "high",
+  "master": "Grüße 🥖 日本語",
+  "messages": [
+   {
+    "role": "user",
+    "content": "Ünïcödé 🎉\r\n\ttab"
+   },
+   {
+    "role": "assistant",
+    "content": "```c\nint x;\n```",
+    "reasoning_content": "code"
+   },
+   {
+    "role": "user",
+    "content": ""
+   }
+  ],
+  "expect": "<|im_start|>system\nReasoning effort is set to high.<|im_end|>\n<|im_start|>system\nGrüße 🥖 日本語<|im_end|>\n<|im_start|>user\nÜnïcödé 🎉\r\n\ttab<|im_end|>\n<|im_start|>assistant\n<think>code</think>```c\nint x;\n```<|im_end|>\n<|im_start|>user\n<|im_end|>\n<|im_start|>assistant\n<think>"
+ },
+ {
+  "effort": "xhigh",
+  "master": "",
+  "messages": [
+   {
+    "role": "user",
+    "content": "Hello"
+   }
+  ],
+  "expect": "<|im_start|>system\nReasoning effort is set to xhigh.<|im_end|>\n<|im_start|>user\nHello<|im_end|>\n<|im_start|>assistant\n<think>"
+ },
+ {
+  "effort": "xhigh",
+  "master": "You are the assistant of a bakery.\n\n- Be brief.\n",
+  "messages": [
+   {
+    "role": "user",
+    "content": "Hello"
+   }
+  ],
+  "expect": "<|im_start|>system\nReasoning effort is set to xhigh.<|im_end|>\n<|im_start|>system\nYou are the assistant of a bakery.\n\n- Be brief.\n<|im_end|>\n<|im_start|>user\nHello<|im_end|>\n<|im_start|>assistant\n<think>"
+ },
+ {
+  "effort": "xhigh",
+  "master": "",
+  "messages": [
+   {
+    "role": "system",
+    "content": "Answer in German."
+   },
+   {
+    "role": "user",
+    "content": "Hello"
+   }
+  ],
+  "expect": "<|im_start|>system\nReasoning effort is set to xhigh.<|im_end|>\n<|im_start|>system\nAnswer in German.<|im_end|>\n<|im_start|>user\nHello<|im_end|>\n<|im_start|>assistant\n<think>"
+ },
+ {
+  "effort": "xhigh",
+  "master": "Master",
+  "messages": [
+   {
+    "role": "developer",
+    "content": "Developer text"
+   },
+   {
+    "role": "user",
+    "content": "  spaces stay  "
+   },
+   {
+    "role": "assistant",
+    "content": "Hi!",
+    "reasoning_content": "The user greets me."
+   },
+   {
+    "role": "user",
+    "content": "Bye"
+   }
+  ],
+  "expect": "<|im_start|>system\nReasoning effort is set to xhigh.<|im_end|>\n<|im_start|>system\nMaster<|im_end|>\n<|im_start|>system\nDeveloper text<|im_end|>\n<|im_start|>user\n  spaces stay  <|im_end|>\n<|im_start|>assistant\n<think>The user greets me.</think>Hi!<|im_end|>\n<|im_start|>user\nBye<|im_end|>\n<|im_start|>assistant\n<think>"
+ },
+ {
+  "effort": "xhigh",
+  "master": "",
+  "messages": [
+   {
+    "role": "user",
+    "content": "a"
+   },
+   {
+    "role": "assistant",
+    "content": "b"
+   },
+   {
+    "role": "user",
+    "content": "c"
+   },
+   {
+    "role": "assistant",
+    "content": "",
+    "reasoning_content": "only a thought"
+   },
+   {
+    "role": "user",
+    "content": "d"
+   }
+  ],
+  "expect": "<|im_start|>system\nReasoning effort is set to xhigh.<|im_end|>\n<|im_start|>user\na<|im_end|>\n<|im_start|>assistant\n<think></think>b<|im_end|>\n<|im_start|>user\nc<|im_end|>\n<|im_start|>assistant\n<think>only a thought</think><|im_end|>\n<|im_start|>user\nd<|im_end|>\n<|im_start|>assistant\n<think>"
+ },
+ {
+  "effort": "xhigh",
+  "master": "Grüße 🥖 日本語",
+  "messages": [
+   {
+    "role": "user",
+    "content": "Ünïcödé 🎉\r\n\ttab"
+   },
+   {
+    "role": "assistant",
+    "content": "```c\nint x;\n```",
+    "reasoning_content": "code"
+   },
+   {
+    "role": "user",
+    "content": ""
+   }
+  ],
+  "expect": "<|im_start|>system\nReasoning effort is set to xhigh.<|im_end|>\n<|im_start|>system\nGrüße 🥖 日本語<|im_end|>\n<|im_start|>user\nÜnïcödé 🎉\r\n\ttab<|im_end|>\n<|im_start|>assistant\n<think>code</think>```c\nint x;\n```<|im_end|>\n<|im_start|>user\n<|im_end|>\n<|im_start|>assistant\n<think>"
+ }
+]
