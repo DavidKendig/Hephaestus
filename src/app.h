@@ -37,6 +37,7 @@ typedef struct hp_app {
     hp_model *model;
     hp_metrics *metrics;
     hp_thread *bench_thread;
+    struct hp_desk *desk;        // other AIs that use this server
 } hp_app;
 
 typedef struct hp_app_cfg {
@@ -49,6 +50,7 @@ hp_app *hp_app_open(const hp_app_cfg *cfg, hp_err *e);
 void    hp_app_shutdown(hp_app *a);                    // answers under way end, so that the HTTP server can stop
 void    hp_app_close(hp_app *a);
 bool    hp_app_load_last(hp_app *a, hp_err *e);
+bool    hp_app_load(hp_app *a, const char *id, hp_err *e);         // returns at once, see hp_model_load
 void    hp_app_handle(hp_req *r, const hp_req_info *info, void *app);
 
 // chat.c
@@ -60,6 +62,17 @@ bool hp_no_tools(const hp_json *body, hp_err *e);      // false for a request th
 
 // generate.c
 void hp_generations(hp_app *a, hp_req *r, const hp_req_info *info, hp_kind kind);   // POST /v1/images/generations and /v1/videos/generations
+// The same for a caller inside this program. alive is asked about once a second. False without *e if it says no.
+bool hp_make(hp_app *a, hp_kind kind, const hp_json *body, bool (*alive)(void *ud), void *ud, hp_buf *out, hp_err *e);
+
+// mcp_server.c: other AIs use this server through MCP, and a person allows what changes something
+typedef struct hp_desk hp_desk;
+hp_desk *hp_desk_open(void);
+void     hp_desk_shutdown(hp_desk *d);                 // refuses everything that still waits
+void     hp_desk_close(hp_desk *d);
+void     hp_desk_json(hp_desk *d, hp_jw *out);         // [{"id","who","title","detail","asked_ms"}], what waits for a person
+bool     hp_desk_answer(hp_desk *d, int64_t id, bool allow, hp_err *e);
+void     hp_mcp_serve(hp_app *a, hp_req *r, const hp_req_info *info);     // POST /mcp
 
 // bench.c
 bool hp_bench_start(hp_app *a, const hp_json *body, hp_err *e);

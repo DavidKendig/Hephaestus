@@ -81,6 +81,8 @@ static void make(void *arg) {
     int frames = (int)hp_jint(j, "frames", -1);
     const char *prompt = hp_jstr(j, "prompt", ""), *b64 = "QUJD";
     hp_buf big = {0};
+    int tells = 3 + 100 * (hp_jget(j, "image") != NULL);         // a third one: 10 for each LoRA, and a strength of 0.5
+    HP_JEACH(l, hp_jget(j, "loras")) tells += (hp_exists(hp_jstr(l, "path", "")) ? 10 : 0) + (hp_jnum(l, "strength", 0) == 0.5);
     bool go = step(id, "read", 0, 0, 5);
     if (!strcmp(prompt, "quiet")) for (int i = 0; i < 60 && go; i++, go = hp_atomic_get(&cancel_id) != id) hp_sleep_ms(100);
     int steps = !strcmp(prompt, "slow") ? 200 : 3;
@@ -104,9 +106,9 @@ static void make(void *arg) {
             frames ? "video/webm" : "image/png", (int)hp_jint(j, "width", 0), (int)hp_jint(j, "height", 0), frames, b64);
     }
     hp_buf_free(&big);
-    // two of the times tell what was asked for
-    say("{\"ev\":\"done\",\"id\":%ld,\"finish\":\"%s\",\"stats\":{\"seed\":%lld,\"read_ms\":%d,\"draw_ms\":%d,\"decode_ms\":3,\"total_ms\":9}}",
-        id, go ? "stop" : "cancelled", (long long)hp_jint(j, "seed", -1), frames, (int)strlen(prompt));
+    // the times tell what was asked for
+    say("{\"ev\":\"done\",\"id\":%ld,\"finish\":\"%s\",\"stats\":{\"seed\":%lld,\"read_ms\":%d,\"draw_ms\":%d,\"decode_ms\":%d,\"total_ms\":9}}",
+        id, go ? "stop" : "cancelled", (long long)hp_jint(j, "seed", -1), frames, (int)strlen(prompt), tells);
     hp_json_free(j);
 }
 
@@ -244,7 +246,7 @@ static void add_model(const char *pack) {
 #define FILMS "Own/Films:Q8"
 static const hp_media media[] = {
     {.id = PICTURES, .kind = HP_IMAGE, .name = "Test Pictures", .files = FILES, .sizes = {{1024, 1024}, {1280, 720}}},
-    {.id = SMALL, .kind = HP_IMAGE, .name = "Small Pictures", .files = FILES, .sizes = {{512, 512}}},
+    {.id = SMALL, .kind = HP_IMAGE, .name = "Small Pictures", .files = FILES, .sizes = {{512, 512}}, .edits = true, .blocks = {{"layers", 2}}, .width = 8},
     {.id = FILMS, .kind = HP_VIDEO, .name = "Test Films", .files = FILES, .sizes = {{832, 480}, {480, 832}}, .fps = 16, .max_seconds = 5},
 };
 
@@ -593,6 +595,78 @@ static void test_make(void) {
     hp_json_free(j);
 }
 
+// A picture of 1280 x 720 as far as its first bytes tell
+#define PNG "iVBORw0KGgoAAAANSUhEUgAABQAAAALQCAIAAAAA"
+#define LORA_ID "Own/Style:lora-soft"
+
+static void add_lora(void) {
+    char path[1300], text[600];
+    const char *head = "{\"layers.0.x.lora_A.weight\":{\"dtype\":\"F16\",\"shape\":[2,8]},\"layers.1.x.lora_A.weight\":{\"dtype\":\"F16\",\"shape\":[2,8]}}";
+    hp_buf b = {0};
+    hp_snprintf(path, sizeof path, "%s/data/models/Own/Style/lora-soft", root);
+    CHECK(hp_mkdirs(path));
+    for (int i = 0; i < 8; i++) hp_buf_ch(&b, (char)(i ? 0 : strlen(head)));
+    hp_buf_str(&b, head);
+    hp_buf_str(&b, "12345678");
+    hp_snprintf(path, sizeof path, "%s/data/models/Own/Style/lora-soft/soft.safetensors", root);
+    CHECK(strlen(head) < 256 && hp_write_file(path, b.p, b.n, NULL));
+    hp_snprintf(text, sizeof text, "{\"repo\":\"Own/Style\",\"pack\":\"lora-soft\",\"revision\":\"" REV "\",\"installed_ms\":1,\"trigger\":\"soft light\",\"files\":"
+                "[{\"path\":\"soft.safetensors\",\"size\":%d,\"sha256\":\"" SHA "\"}]}", (int)b.n);
+    file("data/models/Own/Style/lora-soft/hephaestus.json", text);
+    hp_buf_free(&b);
+}
+
+static void test_make_edit(void) {
+    stop();
+    add_lora();
+    start();
+    hp_json *j = state();
+    const hp_json *l = hp_jget(j, "loras") ? hp_jget(j, "loras")->child : NULL, *little = with_id(hp_jget(j, "media"), SMALL);
+    CHECK_STR(hp_jstr(l, "id", ""), LORA_ID);
+    CHECK_STR(hp_jstr(l, "trigger", ""), "soft light");
+    CHECK(hp_jget(l, "fits") && hp_jget(l, "fits")->len == 1 && !strcmp(hp_jget(l, "fits")->child->str, SMALL));
+    CHECK(hp_jbool(little, "edits", false) && hp_jbool(little, "takes_loras", false) && !hp_jbool(with_id(hp_jget(j, "media"), PICTURES), "edits", true));
+    hp_json_free(j);
+    CHECK_STR(refused("/api/model/load", "{\"model_id\":\"" LORA_ID "\"}"), "model_not_found");
+
+    CHECK(load("{\"model_id\":\"" PICTURES "\"}", PICTURES));
+    CHECK_STR(refused(IMAGES, "{\"prompt\":\"x\",\"image\":\"" PNG "\"}"), "no_editing");
+    CHECK(status == 400 && strstr(answer.p, "Load Small Pictures for that.") != NULL);
+    CHECK_STR(refused(IMAGES, "{\"prompt\":\"x\",\"loras\":[{\"id\":\"" LORA_ID "\"}]}"), "bad_request");
+    CHECK(load("{\"model_id\":\"" SMALL "\"}", SMALL));
+    static const struct { const char *more; int w, h, tells; } good[] = {
+        {"\"image\":\"" PNG "\"", 1280, 720, 103}, {"\"image\":\"data:image/png;base64," PNG "\",\"size\":\"auto\"", 1280, 720, 103},
+        {"\"image\":\"" PNG "\",\"size\":\"512x512\"", 512, 512, 103}, {"\"image\":\"\",\"loras\":[]", 512, 512, 3},
+        {"\"loras\":[{\"id\":\"" LORA_ID "\",\"strength\":0.5}]", 512, 512, 14}, {"\"image\":\"" PNG "\",\"loras\":[{\"id\":\"own/style:LORA-soft\"}]", 1280, 720, 113}};
+    for (size_t i = 0; i < HP_COUNT(good); i++) {
+        char body[700];
+        hp_snprintf(body, sizeof body, "{\"prompt\":\"x\",%s}", good[i].more);
+        j = made(IMAGES, body);
+        const hp_json *x = hp_jget(j, "data") ? hp_jget(j, "data")->child : NULL;
+        if (hp_jint(x, "width", 0) != good[i].w || hp_jint(hp_jget(j, "timings"), "decode_ms", 0) != good[i].tells) fprintf(stderr, "%s: %s\n", body, answer.p);
+        CHECK(hp_jint(x, "width", 0) == good[i].w && hp_jint(x, "height", 0) == good[i].h && hp_jint(hp_jget(j, "timings"), "decode_ms", 0) == good[i].tells);
+        hp_json_free(j);
+    }
+    static const char *const bad[][2] = {
+        {"\"image\":\"iVBOR\"", "bad_image"}, {"\"image\":\"R0lGODlhAQABAAAAACw=\"", "bad_image"}, {"\"image\":\"http://x/y.png\"", "bad_image"}, {"\"image\":7", "bad_request"},
+        {"\"image\":[\"" PNG "\"]", "bad_request"}, {"\"image\":\"iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAAAA\"", "bad_image"},              // 8 x 8
+        {"\"image\":\"iVBORw0KGgoAAAANSUhEUgAAJxAAACcQCAIAAAAA\"", "bad_image"}, {"\"image\":\"iVBORw0KGgoAAAANSUhEUgAAA+gAAABkCAIAAAAA\"", "bad_image"},   // 100 megapixels, 1000 x 100
+        {"\"loras\":7", "bad_request"}, {"\"loras\":[{}]", "bad_request"}, {"\"loras\":[{\"id\":\"Own/Style:lora-none\"}]", "model_not_found"},
+        {"\"loras\":[{\"id\":\"" LORA_ID "\",\"strength\":2.1}]", "bad_request"}, {"\"loras\":[{\"id\":\"" LORA_ID "\",\"strength\":\"1\"}]", "bad_request"},
+        {"\"loras\":[{\"id\":\"" LORA_ID "\"},{\"id\":\"own/STYLE:lora-soft\"}]", "bad_request"}, {"\"loras\":[{\"id\":\"" SMALL "\"}]", "model_not_found"},
+        {"\"loras\":[{\"id\":\"a\"},{\"id\":\"b\"},{\"id\":\"c\"},{\"id\":\"d\"},{\"id\":\"e\"}]", "bad_request"}};
+    for (size_t i = 0; i < HP_COUNT(bad); i++) {
+        char body[700];
+        hp_snprintf(body, sizeof body, "{\"prompt\":\"x\",%s}", bad[i][0]);
+        const char *got = refused(IMAGES, body);
+        if (strcmp(got, bad[i][1]) != 0) fprintf(stderr, "%s\n", body);
+        CHECK_STR(got, bad[i][1]);
+    }
+    CHECK(load("{\"model_id\":\"" FILMS "\"}", FILMS));
+    CHECK_STR(refused(VIDEOS, "{\"prompt\":\"x\",\"image\":\"" PNG "\"}"), "bad_request");
+    CHECK_STR(refused(VIDEOS, "{\"prompt\":\"x\",\"loras\":[{\"id\":\"" LORA_ID "\"}]}"), "bad_request");
+}
+
 static void test_make_refuses(void) {
     static const char *const both[] = {
         "{}", "{\"prompt\":null}", "{\"prompt\":\"\"}", "{\"prompt\":7}", "{\"prompt\":[\"x\"]}", "{\"prompt\":\"a\\u0000b\"}",
@@ -600,7 +674,7 @@ static void test_make_refuses(void) {
         "{\"prompt\":\"x\",\"seed\":-1}", "{\"prompt\":\"x\",\"seed\":1.5}", "{\"prompt\":\"x\",\"seed\":\"7\"}", "{\"prompt\":\"x\",\"seed\":9007199254740992}",
         "{\"prompt\":\"x\",\"seed\":1e999}", "{\"prompt\":\"x\",\"n\":2}", "{\"prompt\":\"x\",\"n\":\"1\"}", "{\"prompt\":\"x\",\"response_format\":\"url\"}",
         "{\"prompt\":\"x\",\"response_format\":{\"type\":\"b64_json\"}}",
-        "{\"prompt\":\"x\",\"image\":\"iVBOR\"}", "{\"prompt\":\"x\",\"images\":[{\"image_url\":\"data:\"}]}", "{\"prompt\":\"x\",\"mask\":\"iVBOR\"}",
+        "{\"prompt\":\"x\",\"images\":[{\"image_url\":\"data:\"}]}", "{\"prompt\":\"x\",\"mask\":\"iVBOR\"}",
         "{\"prompt\":\"x\",\"init_image\":\"iVBOR\"}", "{\"prompt\":\"x\",\"reference_images\":[\"a\"]}", "{\"prompt\":\"x\",\"input_reference\":\"a\"}",
         "{\"prompt\":\"x\",\"negative_prompt\":\"people\"}", "[]", "\"x\""};
     static const char *const seconds[] = {"0", "6", "2.5", "\"2\"", "-1", "true"};
@@ -858,6 +932,151 @@ static void test_bench(void) {
     CHECK(wait_state("ready"));
 }
 
+// ---- other AIs that use this server
+
+#define RPC(id, method, params) "{\"jsonrpc\":\"2.0\",\"id\":" id ",\"method\":\"" method "\",\"params\":" params "}"
+#define USE(tool, args) RPC("1", "tools/call", "{\"name\":\"" tool "\",\"arguments\":" args "}")
+
+static bool file_has(const char *name, const char *text) {
+    char path[1300];
+    hp_buf b = {0};
+    hp_snprintf(path, sizeof path, "%s/%s", root, name);
+    bool ok = hp_read_file(path, &b, 1 << 20, NULL) && strstr(hp_buf_cstr(&b), text);
+    hp_buf_free(&b);
+    return ok;
+}
+
+// The result of a tool from the event stream. *failed: isError.
+static hp_json *outcome(const char *body, const char **text, bool *failed) {
+    const char *last = NULL;
+    for (const char *s = body; (s = strstr(s, "data: ")) != NULL; s += 6) last = s + 6;
+    const char *end = last ? strstr(last, "\n\n") : NULL;
+    hp_json *j = end ? hp_json_parse(last, (size_t)(end - last), NULL) : NULL;
+    const hp_json *r = hp_jget(j, "result"), *c = hp_jget(r, "content");
+    CHECK(status == 200 && c && c->child);
+    *failed = hp_jbool(r, "isError", false);
+    *text = hp_jstr(c ? c->child : NULL, "text", "");
+    return j;
+}
+
+// Answers the next question of an AI, once it is there. Gives its title.
+static const char *decide(bool allow) {
+    static char title[1400];
+    title[0] = 0;
+    for (int i = 0; i < 500 && !title[0]; i++) {
+        hp_json *j = state();
+        const hp_json *q = hp_jget(j, "approvals") ? hp_jget(j, "approvals")->child : NULL;
+        if (q) {
+            char body[100];
+            hp_strcpy(title, sizeof title, hp_jstr(q, "title", ""));
+            hp_snprintf(body, sizeof body, "{\"id\":%lld,\"allow\":%s}", (long long)hp_jint(q, "id", 0), allow ? "true" : "false");
+            CHECK_STR(refused("/api/approvals", body), "");
+            CHECK_STR(refused("/api/approvals", body), "approval_not_found");         // one answer for one question
+        } else hp_sleep_ms(10);
+        hp_json_free(j);
+    }
+    return title;
+}
+
+static void test_mcp_server(void) {
+    // others control this server, and it never starts or uses the tools of others
+    static const char *const none[] = {"/api/mcp/save", "/api/mcp/enable", "/api/mcp/call"};
+    for (size_t i = 0; i < HP_COUNT(none); i++) CHECK_STR(refused(none[i], "{\"name\":\"x\",\"command\":\"x\"}"), "not_found");
+    const char *t = post("/mcp", RPC("1", "initialize", "{\"protocolVersion\":\"2025-03-26\",\"capabilities\":{},\"clientInfo\":{\"name\":\"t\"}}"));
+    CHECK(status == 200 && strstr(t, "\"id\":1,\"result\":{\"protocolVersion\":\"2025-03-26\",\"capabilities\":{\"tools\":{}}"));
+    CHECK(strstr(post("/mcp", RPC("\"a\"", "initialize", "{\"protocolVersion\":\"1999-01-01\"}")), "\"id\":\"a\",\"result\":{\"protocolVersion\":\"2025-06-18\""));
+    t = post("/mcp", "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}");
+    CHECK(status == 202 && !*t);
+    t = post("/mcp", RPC("2", "tools/list", "{}"));
+    hp_json *j = hp_json_parse(t, strlen(t), NULL);
+    const hp_json *list = hp_jget(hp_jget(j, "result"), "tools");
+    CHECK(list && list->len == 5);
+    HP_JEACH(x, list) CHECK(hp_jget(hp_jget(x, "inputSchema"), "properties") && *hp_jstr(x, "description", ""));
+    hp_json_free(j);
+    CHECK(strstr(post("/mcp", RPC("3", "ping", "{}")), "\"id\":3,\"result\":{}"));
+    CHECK(strstr(post("/mcp", RPC("4", "resources/list", "{}")), "-32601") && strstr(post("/mcp", USE("rm", "{}")), "-32602"));
+    CHECK(strstr(post("/mcp", "["), "-32700") && status == 400 && strstr(post("/mcp", "[]"), "-32600") && status == 400);
+    get("/mcp");
+    CHECK(status == 405);
+
+    const char *text;
+    bool failed;
+    CHECK(load("{\"model_id\":\"" PICTURES "\"}", PICTURES));
+    j = outcome(post("/mcp", USE("list_ais", "{}")), &text, &failed);
+    CHECK(!failed && strstr(text, "\"loaded\":{\"id\":\"" PICTURES "\",\"state\":\"ready\"}") && strstr(text, "\"id\":\"" LORA_ID "\",\"name\":\"soft\",\"trigger\":\"soft light\",\"fits\":[\"" SMALL "\"]"));
+    hp_json_free(j);
+    j = outcome(post("/mcp", USE("load_ai", "{\"id\":\"Own/None:Q1\"}")), &text, &failed);
+    CHECK(failed && strstr(text, "not installed"));
+    hp_json_free(j);
+    // loading needs a person, every time
+    for (int allow = 0; allow < 2; allow++) {
+        sock s = request("POST", "/mcp", USE("load_ai", "{\"id\":\"" SMALL "\"}"));
+        CHECK_STR(decide(allow), "load Small Pictures");
+        j = outcome(receive(s), &text, &failed);
+        CHECK(failed == !allow && strstr(text, allow ? "Small Pictures is loaded." : "did not allow this") && model_is(allow ? SMALL : PICTURES));
+        hp_json_free(j);
+    }
+    j = outcome(post("/mcp", USE("load_ai", "{\"id\":\"" SMALL "\"}")), &text, &failed);
+    CHECK(!failed && strstr(text, "loaded already"));
+    hp_json_free(j);
+
+    // a picture, its name for an edit, and a file, which needs a person as well
+    j = outcome(post("/mcp", USE("make_picture", "{\"prompt\":\"x\",\"seed\":7,\"loras\":[{\"id\":\"" LORA_ID "\"}]}")), &text, &failed);
+    CHECK(!failed && hp_starts(text, "picture-1, 512x512, seed 7, made by Small Pictures.") && strstr(answer.p, "{\"type\":\"image\",\"data\":\"QUJD\",\"mimeType\":\"image/png\"}"));
+    hp_json_free(j);
+    j = outcome(post("/mcp", USE("edit_picture", "{\"prompt\":\"x\",\"picture\":\"picture-1\"}")), &text, &failed);
+    CHECK(failed && strstr(text, "not a PNG"));                                        // the test AI makes no real ones
+    hp_json_free(j);
+    static const char *const no[] = {USE("edit_picture", "{\"prompt\":\"x\"}"), USE("edit_picture", "{\"prompt\":\"x\",\"picture\":\"picture-9\"}"),
+        USE("edit_picture", "{\"prompt\":\"x\",\"picture\":\"some.png\"}"), USE("edit_picture", "{\"prompt\":\"x\",\"picture\":\"\\\\\\\\127.0.0.1\\\\c$\\\\a.png\"}"),
+        USE("edit_picture", "{\"prompt\":\"x\",\"picture\":\"//127.0.0.1/c$/a.png\"}"), USE("make_picture", "{}"), USE("make_picture", "{\"prompt\":\"x\",\"size\":\"1x1\"}"),
+        USE("make_picture", "{\"prompt\":\"x\",\"save_to\":\"a.png\"}"), USE("make_picture", "{\"prompt\":\"x\",\"save_to\":\"//127.0.0.1/c$/a.png\"}")};
+    for (size_t i = 0; i < HP_COUNT(no); i++) {
+        j = outcome(post("/mcp", no[i]), &text, &failed);
+        if (!failed) fprintf(stderr, "%s\n", no[i]);
+        CHECK(failed && *text);
+        hp_json_free(j);
+    }
+    char body[1800];
+    static const char *const names[] = {"data/config.json", "none/a.png", "secret.png", "new.png"};
+    file("secret.png", "not a picture");
+    for (size_t i = 0; i < 3; i++) {
+        hp_snprintf(body, sizeof body, USE("make_picture", "{\"prompt\":\"x\",\"save_to\":\"%s/%s\"}"), root, names[i]);
+        j = outcome(post("/mcp", body), &text, &failed);
+        CHECK(failed);                                  // no other files, no new folders, nothing overwritten
+        hp_json_free(j);
+    }
+    hp_snprintf(body, sizeof body, USE("edit_picture", "{\"prompt\":\"x\",\"picture\":\"%s/secret.png\"}"), root);
+    j = outcome(post("/mcp", body), &text, &failed);
+    CHECK(failed && strstr(text, "is not a PNG or JPEG file") && file_has("secret.png", "not a picture"));
+    hp_json_free(j);
+    for (int allow = 0; allow < 2; allow++) {
+        hp_snprintf(body, sizeof body, USE("make_picture", "{\"prompt\":\"x\",\"save_to\":\"%s/new.png\"}"), root);
+        sock s = request("POST", "/mcp", body);
+        CHECK(hp_starts(decide(allow), "save a new picture as "));
+        j = outcome(receive(s), &text, &failed);
+        CHECK(failed == !allow && file_has("new.png", "ABC") == (bool)allow);
+        hp_json_free(j);
+    }
+    // an AI that leaves takes its question with it
+    sock s = request("POST", "/mcp", USE("unload_ai", "{}"));
+    hp_sleep_ms(300);
+    close(s);
+    bool gone = false;
+    for (int i = 0; i < 300 && !gone; i++, hp_sleep_ms(10)) {
+        j = state();
+        gone = !hp_jget(j, "approvals")->len;
+        hp_json_free(j);
+    }
+    CHECK(gone && model_is(SMALL));
+    s = request("POST", "/mcp", USE("unload_ai", "{}"));
+    CHECK_STR(decide(true), "unload Small Pictures");
+    j = outcome(receive(s), &text, &failed);
+    CHECK(!failed && wait_state("stopped"));
+    hp_json_free(j);
+    CHECK_STR(refused("/api/approvals", "{\"id\":1}"), "bad_request");
+}
+
 static void test_settings(void) {
     // the usual folder is not written down, so that the program can be moved
     CHECK_STR(refused("/api/mode", "{\"mode\":\"code\"}"), "");
@@ -940,6 +1159,8 @@ int main(int argc, char **argv) {
     test_media_load();
     test_wrong_kind();
     test_make();
+    test_make_edit();
+    test_mcp_server();
     test_make_refuses();
     test_make_stream();
     test_make_leaving();

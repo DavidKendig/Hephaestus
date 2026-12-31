@@ -58,6 +58,8 @@ Everything the admin screen shows, except the live meters. The UI polls this onc
   "models": [],
   "downloads": [],
   "media": [],
+  "loras": [],
+  "approvals": [],
   "contexts": {
     "dir": "D:/Hephaestus/contexts", "error": null,
     "items": [{"id": "general.md", "title": "General assistant", "bytes": 1200, "modified_ms": 1798330000000}]
@@ -93,11 +95,25 @@ not found through `/api/hf/repo`. `POST /api/downloads` with this `id` fetches o
 ```json
 {"id": "leejet/Z-Image-Turbo-GGUF:image-Q8_0", "kind": "image", "name": "Z-Image Turbo", "about": "Makes pictures from ...",
  "license": "Apache-2.0", "license_url": "https://www.apache.org/licenses/LICENSE-2.0", "terms": null,
- "bytes": 11193149796, "download_bytes": 11193149796, "installed": false, "sizes": ["1024x1024", "1280x720"], "max_seconds": 0}
+ "bytes": 11193149796, "download_bytes": 11193149796, "installed": false, "sizes": ["1024x1024", "1280x720"], "max_seconds": 0,
+ "edits": false, "takes_loras": true}
 ```
 
 `terms`: conditions of the licence that a business must know before using it, or `null`. `sizes`: the first is the default.
-`max_seconds`: the longest video, 0 for images.
+`max_seconds`: the longest video, 0 for images. `edits`: it can change a picture that comes with the request.
+
+`loras[]`, the installed LoRAs, small additions for the image AIs:
+
+```json
+{"id": "tarn59/pixel_art_style_lora_z_image_turbo:lora-pixel_art_style_z_image_turbo", "repo": "tarn59/pixel_art_style_lora_z_image_turbo",
+ "name": "pixel_art_style_z_image_turbo", "trigger": "Pixel art style.", "fits": ["leejet/Z-Image-Turbo-GGUF:image-Q8_0"],
+ "bytes": 170128328, "license": "apache-2.0", "revision": "0a5092d1...", "installed_ms": 1798604121007}
+```
+
+`fits`: the image AIs it was made for, found out from the names and sizes of its parts. `trigger`: words that the publisher wants in the
+description, or `null`.
+
+`approvals[]` are questions of other AIs that wait for a person, see [Hephaestus as an MCP server](#hephaestus-as-an-mcp-server).
 
 `downloads[]`, everything started and not yet installed:
 
@@ -108,7 +124,8 @@ not found through `/api/hf/repo`. `POST /api/downloads` with this `id` fetches o
 ```
 
 `state`: `starting`, `downloading`, `verifying` (checking SHA-256, `bytes_done` counts verified bytes), `paused`, `failed`.
-A finished download leaves this list and appears in `models`.
+A finished download leaves this list and appears in `models` or `loras`. A LoRA is checked after its first part has arrived: `error.code`
+is `not_a_lora` for another kind of file, and `lora_unfit` if it was made for an AI that is not offered here.
 `error` is `{code, message}` when `failed`, and also while `downloading` if nothing has arrived for several attempts. It goes on trying
 for about half an hour, then the state becomes `failed`. `start` continues it.
 
@@ -154,7 +171,7 @@ All return `200 {"ok": true}` unless noted. Slow work continues in the backgroun
 | `POST /api/settings` | any subset of `settings` | Used from the next load on. 400 `bad_setting` if out of range. |
 | `POST /api/model/load` | `{"model_id": "..."}` | Loads the requested model or the active mode's `default_model_id`. HTTP 409 with `engine_missing` or `engine_mismatch` leaves the current worker in place when the engine manifest or required libraries are missing or the build is incompatible. |
 | `POST /api/model/unload` | `{}` | Ends the model process, which frees all its RAM and VRAM. |
-| `POST /api/model/delete` | `{"model_id": "..."}` | Deletes an installed pack from the disk. 409 `model_in_use` while it is loaded. |
+| `POST /api/model/delete` | `{"model_id": "..."}` | Deletes an installed pack or LoRA from the disk. 409 `model_in_use` while it is loaded. |
 | `POST /api/downloads` | `{"id": "owner/repo:pack", "action": "start"}` | `start` (also resumes), `pause`, `cancel` (deletes the partial files). |
 | `POST /api/bench` | `{"prompt_tokens": 512, "gen_tokens": 128, "runs": 3}` | Runs a benchmark on the loaded chat model. 409 `busy`, `no_model` or `wrong_model`. |
 | `POST /api/bench/cancel` | `{}` | |
@@ -176,11 +193,16 @@ Asks Hugging Face which packs exist. Takes a network round trip. 404 `repo_not_f
  "packs": [
    {"id": "unsloth/Qwen4-35B-A3B-GGUF:UD-Q4_K_XL", "pack": "UD-Q4_K_XL", "bytes": 36239364384, "files": 2,
     "download_bytes": 24719106144, "installed": false}
- ]}
+ ],
+ "base_models": null, "loras": [], "loras_skipped": 0}
 ```
 
 Packs are sorted by size. `download_bytes` is what still has to be fetched: files that an installed pack already has are
 reused. All quantizations of Qwen4 up to Q4 share one 11.5 GB lookup table, for example.
+
+`loras` lists the `.safetensors` files that can be LoRAs, with the same fields and `file`. Whether one is a LoRA and fits an AI is only
+known once its download has begun. `loras_skipped` counts the files that were left out because of their name.
+`base_models` is what the publisher says they were made for.
 
 ## Master contexts
 
@@ -260,14 +282,16 @@ Compatible with the OpenAI images API. Nothing is stored on this computer: the p
 | Field | Default | |
 |---|---|---|
 | `prompt` | required | 1 to 8000 bytes. |
-| `size` | the first of `sizes` | One of the `sizes` of the loaded AI, see `media[]`. `auto` means the default. |
+| `size` | the first of `sizes` | One of the `sizes` of the loaded AI, see `media[]`. `auto` means the default, and with `image` the shape of that picture at about one megapixel. |
+| `image` | none | Pictures only: a PNG or JPEG to change, as Base64 or as a `data:` address. `prompt` says what should change. The loaded AI must have `edits`, else 400 `no_editing`. At most 40 megapixels, and the long side at most four times the short one. |
+| `loras` | none | Pictures only: up to 4 of `{"id": "owner/repo:lora-name", "strength": 0.8}` from the installed `loras[]` that fit the loaded AI. `strength` is -2 to 2, by default 1. |
 | `seconds` | `max_seconds` | Video only: 1 to `max_seconds`, a whole number. |
 | `seed` | random | 0 to 9007199254740991. The same seed, text, size and AI give the same picture. |
 | `stream` | `false` | |
 | `n` | 1 | Only 1. |
 | `response_format` | `b64_json` | Only `b64_json`. |
 
-`model` is ignored, as in chat: the loaded AI answers. Fields that would need something else, like `image` or `mask`, are refused with 400 `bad_request`.
+`model` is ignored, as in chat: the loaded AI answers. Fields that would need something else, like `mask`, are refused with 400 `bad_request`.
 
 Without `stream` the answer comes when the picture is finished:
 
@@ -287,9 +311,33 @@ With `stream`, progress comes first, then the same object, then `data: [DONE]`:
 `phase`: `queued`, `read` (the description), `draw`, `decode`, `pack`. `total` is 0 when it is not known. If something fails after
 the stream started, `{"error": {"code": "...", "message": "..."}}` comes before `[DONE]`. Closing the connection cancels the request.
 
-Errors: 409 `no_model`, 409 `wrong_model` when another kind of AI is loaded, 429 `queue_full`, 500 `engine_failed`, 503 `model_unloaded`
+Errors: 400 `bad_image` when `image` cannot be read, 404 `model_not_found` for a LoRA that is not installed, 409 `no_model`, 409 `wrong_model` when another kind of AI is loaded, 429 `queue_full`, 500 `engine_failed`, 503 `model_unloaded`
 when the AI was unloaded or exchanged for another one while the request was waiting.
 
 ### POST /v1/videos/generations
 
 The same for videos. `data[0]` is `{"b64_json", "content_type": "video/webm", "width", "height", "seconds", "fps", "seed"}`.
+
+## Hephaestus as an MCP server
+
+`POST /mcp` speaks the [Model Context Protocol](https://modelcontextprotocol.io) (Streamable HTTP, version 2025-06-18, without sessions), so
+that another AI on this computer can use the AIs here. Hephaestus itself never connects to an MCP server. For Claude Code:
+
+```sh
+claude mcp add --transport http hephaestus http://127.0.0.1:7860/mcp
+```
+
+| Tool | Input | Asks a person |
+|---|---|---|
+| `list_ais` | | no |
+| `load_ai` | `id` | yes |
+| `unload_ai` | | yes |
+| `make_picture` | `prompt`, `size`, `seed`, `loras`, `save_to` | only with `save_to` |
+| `edit_picture` | the same and `picture`: the name of an earlier picture, such as `picture-3`, or the whole path of a PNG or JPEG on this computer | only with `save_to` |
+
+`save_to` is the whole path of a new `.png` file. Nothing is ever overwritten, and network folders are refused.
+
+A question appears in `approvals[]` of the state as `{"id", "who", "title", "detail", "asked_ms"}` and on every page of the admin screen.
+`POST /api/approvals` with `{"id": 4, "allow": true}` answers it, 404 `approval_not_found` if it is gone. Without an answer it ends as refused after 10 minutes.
+
+This guards the tools of `/mcp`. It is no lock against other programs: whatever runs on this computer can also use the endpoints above directly.

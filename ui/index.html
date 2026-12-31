@@ -34,6 +34,7 @@
   <symbol id="i-new" viewBox="0 0 24 24"><path class="t" d="M12 4c5 0 9 3.4 9 7.6s-4 7.6-9 7.6c-1.2 0-2.3-.2-3.4-.5L4 20l1.2-3.6C3.8 15 3 13.4 3 11.6 3 7.4 7 4 12 4z"/><path d="M12 8.6v6M9 11.6h6"/></symbol>
   <symbol id="i-up" viewBox="0 0 24 24"><path d="M12 19V5.5M6 11.5l6-6 6 6"/></symbol>
   <symbol id="i-stop" viewBox="0 0 24 24"><rect class="t" x="7" y="7" width="10" height="10" rx="2"/></symbol>
+  <symbol id="i-style" viewBox="0 0 24 24"><path class="t" d="M12 3.5a8.5 8.5 0 1 0 0 17c1.6 0 2-1 1.6-2.1-.6-1.6.3-2.9 2-2.9h1.6c2 0 3.3-1.4 3.3-3.5 0-4.7-3.8-8.5-8.5-8.5z"/><path d="M7.7 12.5h.01M9.5 8.3h.01M14.2 7.8h.01"/></symbol>
   <symbol id="i-more" viewBox="0 0 24 24"><path d="M6.5 9.5 12 15l5.5-5.5"/></symbol>
   <symbol id="mark" viewBox="0 0 1024 1024"><rect width="1024" height="1024" rx="224" fill="#14181f"/><path fill="#ee3e38" d="M512 260L588 470L512 600L436 470ZM512 600L636 540L700 660L512 760L324 660L388 540Z"/></symbol>
 </svg>
@@ -48,6 +49,7 @@
 </header>
 
 <div id="notices"></div>
+<div id="asks" role="region" aria-label="Questions from other AIs"></div>
 
 <main id="main" tabindex="-1">
 <noscript>This page needs JavaScript. Turn it on in the browser and load the page again.</noscript>
@@ -68,6 +70,11 @@
     <div class="logs" id="logs"></div>
     <form class="composer" id="try-form" novalidate>
       <div class="notice" id="next" role="status" hidden><p id="next-text"></p><button type="button" id="next-go"></button></div>
+      <div class="extra" id="loras-box" role="group" aria-label="LoRAs" hidden>
+        <p class="hint" id="loras-hint"></p>
+        <ul id="loras-list"></ul>
+      </div>
+      <div class="source" id="make-source" hidden><img id="source-img" alt="The picture to change"><p><b id="source-name"></b><span id="source-size"></span></p><button type="button" class="quiet" id="source-off">Remove the picture</button></div>
       <textarea id="try-text" rows="1" placeholder="Write a message" aria-label="Your message"></textarea>
       <div class="tools">
         <div class="for" id="for-chat">
@@ -76,6 +83,9 @@
           <a class="ghost" href="#/context" title="The master context: standing instructions that the AI reads before every conversation"><svg class="icon" aria-hidden="true"><use href="#i-context"/></svg><span class="vh">Master context:</span><span id="try-ctx">none</span></a>
         </div>
         <div class="for" id="for-make" hidden>
+          <button type="button" class="ghost" id="make-pic" title="Give the AI a picture and describe what it should change. You can also paste one or drop it here."><svg class="icon" aria-hidden="true"><use href="#i-image"/></svg><span>Change a picture</span></button>
+          <input type="file" id="make-file" accept="image/*" hidden>
+          <button type="button" class="ghost" id="make-loras" aria-expanded="false" aria-controls="loras-box" title="LoRAs are small files that teach an image AI a style, a person or a thing."><svg class="icon" aria-hidden="true"><use href="#i-style"/></svg><span></span></button>
           <label class="ghost"><span>Size</span><select id="make-size"></select></label>
           <label class="ghost" id="make-length"><span>Length</span><select id="make-secs"></select></label>
           <label class="ghost" title="Use the same AI, seed, description and size to repeat a result. Leave the seed empty for a new one every time."><span>Seed</span><input type="number" id="make-seed" min="0" max="9007199254740991" step="1" placeholder="random"></label>
@@ -122,6 +132,21 @@
     <p class="hint">Each one is a fixed set of files from Hugging Face that was tried with this program. After the download it works without the internet.</p>
     <p class="problem" id="media-engine" hidden></p>
     <ul class="rows" id="media"></ul>
+  </div>
+  <div class="panel">
+    <h3 id="h-loras" tabindex="-1"><svg class="icon" aria-hidden="true"><use href="#i-style"/></svg>LoRAs for the image AIs</h3>
+    <p class="hint">A LoRA is a small addition that teaches an image AI a style, a person or a thing. It only works with the AI it was made for, and that is checked after the first part of the download. Choose which ones to use where you describe the picture. Each one has a license of its own.</p>
+    <p class="muted" id="loras-none"></p>
+    <ul class="rows" id="loras"></ul>
+    <form class="line" id="lora-form">
+      <label for="lora-repo">Repository</label>
+      <input id="lora-repo" placeholder="owner/name from huggingface.co" autocomplete="off" spellcheck="false" aria-describedby="lora-hint lora-msg">
+      <button type="submit" class="main" id="lora-go">Show LoRAs</button>
+    </form>
+    <p class="hint" id="lora-hint">These were tried with this program: Limbicnation/pixel-art-lora for FLUX.2 klein and tarn59/pixel_art_style_lora_z_image_turbo for Z-Image Turbo.</p>
+    <p class="msg" id="lora-msg" role="alert"></p>
+    <p class="hint" id="lora-about"></p>
+    <ul class="rows packs" id="lora-files"></ul>
   </div>
 </section>
 
@@ -207,6 +232,12 @@
     <h3><svg class="icon" aria-hidden="true"><use href="#i-chat"/></svg>Answers</h3>
     <p class="hint">For chat and code. These count from the next message on, without reloading.</p>
     <div id="set-modes"></div>
+  </div>
+  <div class="panel">
+    <h3><svg class="icon" aria-hidden="true"><use href="#i-models"/></svg>Control by other AIs</h3>
+    <p class="hint">Hephaestus is an MCP server. Another AI on this computer, such as Claude Code, can list the installed AIs, load and unload them, and make and change pictures with them. Loading, unloading and saving a file wait until you allow them in this admin screen, whatever page is open. Making a picture with the AI that is already loaded does not ask.</p>
+    <div class="give"><code id="mcp-url"></code><button type="button" id="mcp-url-copy" class="quiet"><svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg><span>Copy the address</span></button></div>
+    <div class="give"><code id="mcp-add"></code><button type="button" id="mcp-add-copy" class="quiet"><svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg><span>Copy the command for Claude Code</span></button></div>
   </div>
   <div class="panel">
     <h3><svg class="icon" aria-hidden="true"><use href="#i-pc"/></svg>This computer</h3>

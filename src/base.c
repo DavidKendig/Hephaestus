@@ -666,3 +666,49 @@ void hp_jw_kstr(hp_jw *w, const char *key, const char *s) { hp_jw_key(w, key); h
 void hp_jw_kint(hp_jw *w, const char *key, int64_t v)     { hp_jw_key(w, key); hp_jw_int(w, v); }
 void hp_jw_knum(hp_jw *w, const char *key, double v)      { hp_jw_key(w, key); hp_jw_num(w, v); }
 void hp_jw_kbool(hp_jw *w, const char *key, bool v)       { hp_jw_key(w, key); hp_jw_bool(w, v); }
+
+// ---- Base64 ----------------------------------------------------------------
+
+void hp_base64_add(hp_buf *o, const void *data, size_t n) {
+    static const char c[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    const uint8_t *s = data;
+    hp_buf_reserve(o, (n + 2) / 3 * 4);
+    char *d = o->p + o->n;
+    for (size_t i = 0; i < n; i += 3) {
+        uint32_t v = (uint32_t)s[i] << 16 | (i + 1 < n ? (uint32_t)s[i + 1] << 8 : 0) | (i + 2 < n ? s[i + 2] : 0);
+        *d++ = c[v >> 18];
+        *d++ = c[v >> 12 & 63];
+        *d++ = i + 1 < n ? c[v >> 6 & 63] : '=';
+        *d++ = i + 2 < n ? c[v & 63] : '=';
+    }
+    o->n = (size_t)(d - o->p);
+    *d = 0;
+}
+
+static int base64_value(char c) {
+    if (c >= 'A' && c <= 'Z') return c - 'A';
+    if (c >= 'a' && c <= 'z') return c - 'a' + 26;
+    if (c >= '0' && c <= '9') return c - '0' + 52;
+    return c == '+' ? 62 : c == '/' ? 63 : -1;
+}
+
+bool hp_base64_decode(const char *s, size_t n, hp_buf *o) {
+    if (!n || n % 4) return false;
+    size_t pad = s[n - 1] != '=' ? 0 : s[n - 2] != '=' ? 1 : 2;
+    hp_buf_reserve(o, n / 4 * 3);
+    uint8_t *d = (uint8_t *)o->p + o->n;
+    for (size_t i = 0; i < n; i += 4) {
+        uint32_t v = 0;
+        for (size_t k = 0; k < 4; k++) {
+            int x = i + k >= n - pad ? 0 : base64_value(s[i + k]);
+            if (x < 0) return false;
+            v = v << 6 | (uint32_t)x;
+        }
+        *d++ = (uint8_t)(v >> 16);
+        *d++ = (uint8_t)(v >> 8);
+        *d++ = (uint8_t)v;
+    }
+    o->n += n / 4 * 3 - pad;
+    o->p[o->n] = 0;
+    return true;
+}

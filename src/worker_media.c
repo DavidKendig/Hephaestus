@@ -20,12 +20,12 @@ enum { GPU = 1, INTEGRATED_GPU = 2 };
 #define SD_FUNCTIONS(X) \
     X(sd_set_log_callback) X(sd_get_last_error) X(sd_device_memory) \
     X(sd_ctx_opt_create) X(sd_img_gen_opt_create) X(sd_vid_gen_opt_create) X(sd_opt_free) \
-    X(sd_opt_set_bool) X(sd_opt_set_int) X(sd_opt_set_float) X(sd_opt_set_string) X(sd_opt_set_floats) X(sd_opt_set_loras) \
+    X(sd_opt_set_bool) X(sd_opt_set_int) X(sd_opt_set_float) X(sd_opt_set_string) X(sd_opt_set_floats) X(sd_opt_set_loras) X(sd_opt_set_tensors) \
     X(sd_ctx_create) X(sd_ctx_get_dgl_ctx) X(sd_ctx_preload_models) \
     X(sd_ctx_set_file_access_callback) X(sd_ctx_set_progress_callback) X(sd_cancel_generation) \
     X(sd_generate_image) X(sd_generate_video) X(sd_result_get_image) X(sd_result_get_video) X(sd_result_free) \
     X(sd_tensor_dim) X(sd_dgl_ctx_set) X(sd_dgl_run) X(sd_dgl_result_root) X(sd_dgl_result_free) \
-    X(sd_dgl_value_field) X(sd_dgl_value_get_bytes)
+    X(sd_dgl_value_field) X(sd_dgl_value_get_bytes) X(sd_dgl_value_tensor)
 #define GGML_FUNCTIONS(X) X(ggml_backend_load_all_from_path) X(ggml_backend_dev_by_type)
 #define GGML_BASE_FUNCTIONS(X) X(ggml_backend_dev_name) X(ggml_backend_dev_description)
 
@@ -40,7 +40,9 @@ typedef struct media {
     hp_err gpu_error;                    // set if the engine was installed for a graphics card and cannot use one: why
     char gpu[64], gpu_name[160];         // empty: CPU only
     const hp_media *m;
-    char path[HP_MEDIA_FILES][1200];     // the only files the engine may read
+    char path[HP_MEDIA_FILES][1200];     // the only files the engine may read,
+    char lora[HP_LORAS][1200];           // together with the LoRAs of the job
+    hp_err why;                          // why there is no result, if it is not for the engine to say
     sd_ctx_t *ctx;
 
     hp_atomic running;                   // the id of the job, 0: none. The reader thread looks at it
@@ -148,6 +150,9 @@ static bool may_open(const char *path, sd_dgl_file_access_t access, void *ud) {
     for (int i = 0; i < HP_MEDIA_FILES && access == SD_DGL_FILE_READ_MODEL; i++) {
         if (M.path[i][0] && !strcmp(path, M.path[i])) return true;
     }
+    for (int i = 0; i < HP_LORAS && access == SD_DGL_FILE_READ_MODEL; i++) {
+        if (M.lora[i][0] && !strcmp(path, M.lora[i])) return true;
+    }
     return false;
 }
 
@@ -213,6 +218,15 @@ void hp_media_cancel(void) {
 
 // ---- loading --------------------------------------------------------------
 
+// The engine asks for a file under the name it was given and under the one the system has for it: makes them the same.
+static bool own_path(const char *given, char out[1200]) {
+    if (!hp_abspath(given, out, 1200)) return false;
+#ifdef _WIN32
+    for (char *c = out; *c; c++) if (*c == '/') *c = '\\';
+#endif
+    return true;
+}
+
 bool hp_media_load(const hp_json *req, hp_err *e) {
     uint64_t t0 = hp_now_ms();
     const char *memory = hp_jstr(req, "memory", "light"), *dir = hp_jstr(req, "model", "");
@@ -224,14 +238,10 @@ bool hp_media_load(const hp_json *req, hp_err *e) {
         const hp_media_file *f = &M.m->files[i];
         char given[1200];
         hp_snprintf(given, sizeof given, "%s/%s", dir, hp_media_file_name(f));
-        // the engine asks for a file under the name it was given and under the one the system has for it: make them the same
-        if (!hp_abspath(given, M.path[i], sizeof M.path[i]) || hp_file_size(M.path[i]) != f->size) {
+        if (!own_path(given, M.path[i]) || hp_file_size(M.path[i]) != f->size) {
             return hp_fail(e, "load_failed", "The file %s of this AI is missing or damaged. Delete the AI and download it again.",
                            hp_media_file_name(f));
         }
-#ifdef _WIN32
-        for (char *c = M.path[i]; *c; c++) if (*c == '/') *c = '\\';
-#endif
     }
     // the graphics driver may need a helper program while it starts, the AI never does: its files are opened behind the lock
     if (!engine_open(hp_jstr(req, "engine", ""), e) || !hp_lock_down(e)) return false;
@@ -301,18 +311,36 @@ bool hp_media_load(const hp_json *req, hp_err *e) {
 
 // ---- making ---------------------------------------------------------------
 
-static void base64(hp_buf *o, const uint8_t *s, size_t n) {
-    static const char c[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    hp_buf_reserve(o, (n + 2) / 3 * 4);
-    char *d = o->p + o->n;
-    for (size_t i = 0; i < n; i += 3) {
-        uint32_t v = (uint32_t)s[i] << 16 | (i + 1 < n ? (uint32_t)s[i + 1] << 8 : 0) | (i + 2 < n ? s[i + 2] : 0);
-        *d++ = c[v >> 18];
-        *d++ = c[v >> 12 & 63];
-        *d++ = i + 1 < n ? c[v >> 6 & 63] : '=';
-        *d++ = i + 2 < n ? c[v & 63] : '=';
+// The picture to edit as a tensor that belongs to *out.
+static const sd_tensor_t *decode(const char *b64, sd_dgl_result_t **out) {
+    hp_buf raw = {0};
+    const sd_tensor_t *t = NULL;
+    if (hp_base64_decode(b64, strlen(b64), &raw)) {
+        sd_dgl_input_t in = {.name = "data", .kind = SD_DGL_INPUT_BYTES, .value = {.bytes = {raw.p, raw.n}}};
+        const char *script = "fn main(data) { return image::decode(data, channels=3) }";
+        if (!M.sd_dgl_run(M.sd_ctx_get_dgl_ctx(M.ctx), script, &in, 1, out)) t = M.sd_dgl_value_tensor(M.sd_dgl_result_root(*out));
     }
-    o->n = (size_t)(d - o->p);
+    hp_buf_free(&raw);
+    return t;
+}
+
+// The LoRA that belongs to the AI and those of the request
+static bool add_loras(sd_opt_t *o, const hp_json *req) {
+    const hp_media *m = M.m;
+    sd_lora_t all[HP_MEDIA_FILES + HP_LORAS] = {{0}};
+    size_t n = 0;
+    int own = 0;
+    for (int i = 0; i < HP_MEDIA_FILES && m->files[i].role; i++) {
+        if (!strcmp(m->files[i].role, HP_MEDIA_LORA)) all[n++] = (sd_lora_t){.multiplier = 1, .path = M.path[i]};
+    }
+    HP_JEACH(x, hp_jget(req, "loras")) {
+        const char *path = hp_jstr(x, "path", "");
+        if (own == HP_LORAS || !own_path(path, M.lora[own]) || hp_file_size(M.lora[own]) <= 0) {
+            return hp_fail(&M.why, "model_not_found", "A LoRA of this request is no longer there.");
+        }
+        all[n++] = (sd_lora_t){.multiplier = (float)hp_jnum(x, "strength", 1), .path = M.lora[own++]};
+    }
+    return !n || !M.sd_opt_set_loras(o, "loras", all, n);
 }
 
 static sd_status_t generate(const hp_json *req, int64_t seed, int frames, sd_result_t **out) {
@@ -334,10 +362,15 @@ static sd_status_t generate(const hp_json *req, int64_t seed, int frames, sd_res
     }
     if (m->shift > 0) ok = ok && !M.sd_opt_set_float(o, "sample.flow_shift", m->shift);
     if (m->negative) ok = ok && !M.sd_opt_set_string(o, "negative_prompt", m->negative);
-    for (int i = 0; i < HP_MEDIA_FILES && m->files[i].role; i++) {
-        if (strcmp(m->files[i].role, HP_MEDIA_LORA) != 0) continue;
-        sd_lora_t lora = {.multiplier = 1, .path = M.path[i]};
-        ok = ok && !M.sd_opt_set_loras(o, "loras", &lora, 1);
+    memset(M.lora, 0, sizeof M.lora);
+    ok = ok && add_loras(o, req);
+    const char *image = hp_jstr(req, "image", NULL);
+    if (ok && image) {
+        sd_dgl_result_t *r = NULL;
+        const sd_tensor_t *t = decode(image, &r);
+        if (!t) ok = hp_fail(&M.why, "bad_image", "The picture to edit is damaged, or it is a rare kind of PNG or JPEG. Save it again with another program and try once more.");
+        else ok = !M.sd_opt_set_tensors(o, "ref_images", &t, 1);
+        M.sd_dgl_result_free(r);
     }
     if (m->vae_tile) {
         ok = ok && !M.sd_opt_set_bool(o, "vae_tiling.enabled", true) && !M.sd_opt_set_int(o, "vae_tiling.tile_size_w", m->vae_tile) &&
@@ -350,7 +383,8 @@ static sd_status_t generate(const hp_json *req, int64_t seed, int frames, sd_res
     return rc;
 }
 
-// The only scripts that ever run, apart from the one that the engine writes for itself. Neither contains anything from a request.
+// With the one in decode the only scripts that ever run, apart from the one that the engine writes for itself. None contains
+// anything from a request.
 static sd_status_t encode(const sd_tensor_t *t, int frames, sd_dgl_result_t **out) {
     char script[200] = "fn main(data) { return image::encode(data, format=\"png\") }";
     if (frames) {
@@ -391,7 +425,7 @@ static sd_status_t make(const hp_json *req, int64_t seed) {
     hp_jw_kint(&o, "fps", frames ? M.m->fps : 0);
     hp_jw_key(&o, "b64");
     hp_buf_ch(o.out, '"');
-    base64(o.out, data, n);
+    hp_base64_add(o.out, data, n);
     hp_buf_ch(o.out, '"');
     M.sd_dgl_result_free(f);
     hp_ev_send(&o);
@@ -412,6 +446,7 @@ void hp_media_make(const hp_json *req) {
     M.steps = M.drawn = 0;
     memset(M.ms, 0, sizeof M.ms);
     last_error[0] = 0;
+    memset(&M.why, 0, sizeof M.why);
     hp_atomic_set(&M.running, (long)M.id);
     step(READ, 0, 0);
     sd_status_t rc = make(req, seed);
@@ -431,8 +466,10 @@ void hp_media_make(const hp_json *req) {
         hp_jw_end(&w);
         hp_ev_send(&w);
     } else {
-        hp_err e = {0};
-        if (rc == SD_STATUS_OUT_OF_MEMORY) {
+        hp_err e = M.why;
+        if (e.code[0]) {
+            // said already
+        } else if (rc == SD_STATUS_OUT_OF_MEMORY) {
             hp_fail(&e, "engine_failed", "There was not enough free %s. Choose a smaller size, or close other programs%s.",
                     M.gpu[0] ? "video memory" : "memory", M.gpu[0] ? " that use the graphics card" : "");
         } else hp_fail(&e, "engine_failed", "The AI stopped with an error (%d)%s%s", (int)rc, last_error[0] ? ": " : ".", last_error);

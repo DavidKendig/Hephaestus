@@ -42,11 +42,12 @@ Then, in the admin screen:
 | Page | |
 |---|---|
 | Top bar | Shows on every page whether the model is loaded, and loads or unloads it. |
-| Try it | Switches between Chat, Code, Image and Video, with live readings. Chat and Code have a test conversation with speed figures for every answer, and share one loaded model, so that switch is instant. Image and Video have a form for the description, the size, the length and the seed. |
-| Models | Download, load, unload and delete chat models and image and video AIs. |
+| Every page | Questions of other AIs that want to control Hephaestus, with *Allow* and *Refuse*. |
+| Try it | Switches between Chat, Code, Image and Video, with live readings. Chat and Code have a test conversation with speed figures for every answer, and share one loaded model, so that switch is instant. Image and Video have a form for the description, the size, the length and the seed. Image can also change a picture and use LoRAs. |
+| Models | Download, load, unload and delete chat models, image and video AIs and LoRAs. |
 | Context | Choose and edit the master context for Chat and Code. |
 | Performance | Live meters and a repeatable benchmark for chat models (tokens per second, RAM, video memory, CPU). |
-| Settings | Context size, memory mode, video memory to leave free, drafting, idle unload, appearance (dark, light or like the system). |
+| Settings | Context size, memory mode, video memory to leave free, drafting, idle unload, control by other AIs, appearance (dark, light or like the system). |
 
 ## Master contexts
 
@@ -84,11 +85,27 @@ On drives that support hard links, shared files are verified before reuse. With 
 
 Each AI is a fixed set of files from Hugging Face, with the exact version and the SHA-256 of every file written in [src/media.c](src/media.c). Other image and video models cannot be added in the admin screen.
 
+### Change a picture
+
+In *Image*, press *Change a picture*, paste one or drop it on the page. Then describe what should change and what should stay. *Change this picture* below a result goes on from there. The result has the shape of the original at about one megapixel. Parts that you did not mention can change slightly, because the AI draws the whole picture again.
+
+Only **FLUX.2 klein** can do this. If another AI is loaded, the page offers to load it. It has room in 10 GB of video memory: on an RTX 5070 an edit took 9 seconds, and together with a LoRA the whole computer used 7.6 GB at the peak.
+
+### LoRAs
+
+A LoRA is a small file, often 50 to 300 MB, that teaches an image AI a style, a person or a thing. Under *Models*, *LoRAs for the image AIs*, enter a repository of Hugging Face and download the file. Then switch it on under *LoRAs* in *Image*, with a strength from -2 to 2. Up to four can be used at once.
+
+- A LoRA only works with the AI it was made for. Hephaestus reads that from the file after the first part of the download, and refuses LoRAs for AIs that it does not offer, such as FLUX.1 or SDXL.
+- Many need certain words in the description. The page shows them if the publisher names them.
+- Each LoRA has a license of its own, and some forbid business use or name none. The license is shown before and after the download. Hephaestus does not judge it.
+
+### Good to know
+
 The sizes above are disk space. Actual RAM, video memory and generation time depend on the AI, resolution, duration and other programs using the card. The *Try it* page shows the model name, seed and elapsed time with each finished result.
 
 The limits:
 
-- They work from a description only. They cannot change a picture or start from one.
+- One picture can be changed at a time. Marking an area, combining several pictures and videos that start from a picture are not possible.
 - Requests are answered one after the other, with one picture or video each.
 - The server returns generated files in the response. The admin screen keeps them until the page closes. Save the ones you want to keep.
 - To repeat a result, use the same AI, description, size, duration and seed. An AI unloaded by the idle timer wakes for the next request of the same kind.
@@ -96,6 +113,20 @@ The limits:
 ## What the AIs may do
 
 They answer with text, images and videos, and with nothing else. They cannot run programs, use tools or open addresses. No part of the server does any of that for them, and a request that offers tools to a model is refused. Program code in an answer is only text.
+
+### Control by other AIs
+
+Other AIs can control Hephaestus, but Hephaestus controls no other program. It is an MCP server, and never connects to one. For Claude Code, run
+
+```sh
+claude mcp add --transport http hephaestus http://127.0.0.1:7860/mcp
+```
+
+Claude can then see which AIs and LoRAs are installed, load and unload an AI, and make and change pictures. Loading, unloading and saving a file wait until you allow them in the admin screen, so keep it open. Making a picture with the AI that is already loaded does not ask. To change a picture, the other AI can name any PNG or JPEG on this computer.
+
+These questions guard the MCP tools. They are no lock against other programs: whatever runs on this computer can also use the [plain API](docs/api.md), which does not ask.
+
+### The process of the AI
 
 Every AI runs in a process of its own, and the operating system enforces this for that process:
 
@@ -148,7 +179,7 @@ For a video, load a video AI and send `{"prompt":"A red boat sails across the ha
 
 ## How it is built
 
-`hephaestus.exe` is one file of 0.5 MB with no installer. It runs as a small server, and starts itself a second time as the worker that holds the model. Unloading ends the worker, which gives back all of its memory, and a crash in the graphics driver cannot take the admin screen down.
+`hephaestus.exe` is one file of 0.6 MB with no installer. It runs as a small server, and starts itself a second time as the worker that holds the model. Unloading ends the worker, which gives back all of its memory, and a crash in the graphics driver cannot take the admin screen down.
 
 | Path | |
 |---|---|
@@ -159,6 +190,7 @@ For a video, load a video AI and send `{"prompt":"A red boat sails across the ha
 | [src/model.c](src/model.c) | Starts, stops and supervises the worker, and queues requests. |
 | [src/hf.c](src/hf.c) | Downloads from Hugging Face: parallel, resumable, checked by SHA-256. |
 | [src/app.c](src/app.c), [src/chat.c](src/chat.c), [src/generate.c](src/generate.c) | API and settings. |
+| [src/mcp_server.c](src/mcp_server.c) | The tools for other AIs, and the questions to the person. |
 | [src/http.c](src/http.c) | The web server. |
 | [src/plat_win32.c](src/plat_win32.c), [src/plat_posix.c](src/plat_posix.c) | Everything that differs between operating systems. |
 | [ui](ui) | The admin screen, plain HTML, CSS and JavaScript. |

@@ -14,7 +14,8 @@
 //   closing stdin ends the worker
 // server -> worker, for an image or video AI (worker_media.c). One worker holds one AI, so a worker gets either kind of "load"
 //   {"op":"load","kind":"image"|"video","id":"owner/repo:pack","engine":dir,"model":folder of the pack,"memory":"light","vram_reserve_mib":1024,"threads":0}
-//   {"op":"make","id":1,"prompt":text,"width":1024,"height":1024,"frames":0,"seed":123}     frames 0: a picture
+//   {"op":"make","id":1,"prompt":text,"width":1024,"height":1024,"frames":0,"seed":123,     frames 0: a picture
+//    "loras":[{"path":file,"strength":0.8}],"image":Base64 of the PNG or JPEG to edit}      both may be absent
 // worker -> server
 //   {"ev":"load","progress":0.4}   {"ev":"ready","info":{..}}   {"ev":"fatal","code","message"}
 //   {"ev":"prompt","id","done","total"}   {"ev":"text","id","kind":"reasoning"|"content","text","n"}

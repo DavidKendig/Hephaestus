@@ -1124,7 +1124,8 @@ static void reader(void *arg) {
         for (const char *nl; (nl = memchr(s, '\n', (size_t)(end - s))) != NULL; s = nl + 1) {
             hp_buf_add(&line, s, (size_t)(nl - s));
             take_line(hp_buf_cstr(&line), line.n);
-            hp_buf_clear(&line);
+            if (line.cap > 1 << 20) hp_buf_free(&line);     // a picture to edit was in it
+            else hp_buf_clear(&line);
         }
         hp_buf_add(&line, s, (size_t)(end - s));
     }

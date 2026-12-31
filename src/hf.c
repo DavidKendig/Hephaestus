@@ -10,6 +10,9 @@
 //   <file>.part.map        a header that ties it to one content, then one bit per finished chunk
 //   <file>                 only after its SHA-256 was checked
 //   hephaestus.json        written last. Same format as hephaestus.part.json
+//
+// There are three kinds of packs: the quantizations of a chat model, the image and video AIs of media.h, and LoRAs. A LoRA is
+// a single .safetensors file, and its pack is named "lora-" and the name of the file.
 #include "hf.h"
 #include "https.h"
 #include "media.h"
@@ -31,6 +34,8 @@ enum {
 #define MAX_FILE (INT64_C(1) << 44)
 #define MAX_LISTING (16u * 1024 * 1024)
 #define DISK_RESERVE INT64_C(2000000000)
+#define MAX_LORA INT64_C(8000000000)
+#define LORA "lora-"
 #define INSTALLED "hephaestus.json"
 #define UNFINISHED "hephaestus.part.json"
 
@@ -60,6 +65,8 @@ typedef struct pack {
     char        *name;
     char        *revision;    // NULL until the repository was listed
     char        *license;     // may be NULL
+    char        *trigger;     // of a LoRA: the words that its publisher says switch it on, or NULL
+    uint32_t     fits;        // of a LoRA: see hp_lora_fits
     int64_t      bytes, installed_ms;
     pfile       *files;
     size_t       n;
@@ -70,6 +77,9 @@ typedef struct listing {
     char *repo, *revision, *license;   // repo as Hugging Face spells it
     bool  gated;
     pack *packs;                       // smallest first
+    pack *loras;                       // by name
+    char *bases;                       // the models that its publisher says it is for, separated by ", ", or NULL
+    int   skipped;                     // LoRAs without a usable name
 } listing;
 
 enum { ST_STARTING, ST_DOWNLOADING, ST_VERIFYING, ST_PAUSED, ST_FAILED };
@@ -141,6 +151,27 @@ static bool safe_path(const char *s) {
     }
 }
 
+static bool is_lora_name(const char *name) {
+    return strlen(name) > strlen(LORA) && !memcmp(name, LORA, strlen(LORA));
+}
+
+// People give LoRAs names like "Oil painting (v2).safetensors". Such a path only ever goes into an address, where it is
+// escaped. On the disk the file gets a safe name, see pack_add_file.
+static bool lora_path(const char *s) {
+    if (!hp_ends(s, ".safetensors") || strlen(s) > 2 * MAX_NAME || !hp_utf8_valid(s, strlen(s))) return false;
+    for (const char *c = s; *c; c++) if ((unsigned char)*c < ' ' || *c == 0x7F || *c == '\\') return false;
+    for (;;) {
+        size_t n = strcspn(s, "/");
+        if (!n || *s == '.') return false;
+        if (!s[n]) return true;
+        s += n + 1;
+    }
+}
+
+static void make_safe(char *s) {
+    for (; *s; s++) if ((unsigned char)*s >= 0x80 || (!isalnum((unsigned char)*s) && !strchr("._-", *s))) *s = '-';
+}
+
 static bool valid_repo(const char *repo) {
     const char *slash = strchr(repo, '/');
     return slash && !strchr(slash + 1, '/') && safe_path(repo);
@@ -191,6 +222,7 @@ static void pack_free(pack *p) {
     free(p->name);
     free(p->revision);
     free(p->license);
+    free(p->trigger);
     free(p);
 }
 
@@ -208,6 +240,7 @@ static pfile *pack_add_file(pack *p, const char *path, int64_t size, const char 
     memset(f, 0, sizeof *f);
     f->path = hp_strdup(path);
     f->name = hp_strdup(slash ? slash + 1 : path);
+    make_safe(f->name);       // changes nothing in a path that safe_path accepts
     f->size = size;
     for (size_t i = 0; i < 64; i++) f->sha256[i] = (char)tolower((unsigned char)sha256[i]);
     p->bytes += size;
@@ -257,6 +290,7 @@ static bool pack_write(const hp_hf *h, const pack *p, const char *file, hp_err *
     hp_jw_kstr(&w, "pack", p->name);
     hp_jw_kstr(&w, "revision", p->revision);
     hp_jw_kstr(&w, "license", p->license);
+    if (p->trigger) hp_jw_kstr(&w, "trigger", p->trigger);
     hp_jw_kint(&w, "installed_ms", p->installed_ms);
     hp_jw_key(&w, "files");
     hp_jw_arr(&w);
@@ -290,23 +324,26 @@ static pack *pack_read(const hp_hf *h, const char *repo, const char *name, const
     bool media = find_media(repo, name) != NULL;
     pack_path(h, p, file, "", path);
     hp_json *v = hp_exists(path) && hp_read_file(path, &b, MAX_LISTING, NULL) ? hp_json_parse(hp_buf_cstr(&b), b.n, NULL) : NULL;
-    const char *rev = hp_jstr(v, "revision", NULL), *license = hp_jstr(v, "license", NULL);
+    const char *rev = hp_jstr(v, "revision", NULL), *license = hp_jstr(v, "license", NULL), *trigger = hp_jstr(v, "trigger", NULL);
+    bool lora = is_lora_name(name);
     const hp_json *files = hp_jget(v, "files");
     bool ok = v && files && files->type == HP_JARR && hp_ieq(hp_jstr(v, "repo", ""), repo) && hp_ieq(hp_jstr(v, "pack", ""), name);
     if (ok && files->len) {
         ok = rev && is_hex(rev, 40);
         p->revision = hp_strdup(rev);
         p->license = license ? hp_strdup(license) : NULL;
+        p->trigger = trigger ? hp_strdup(trigger) : NULL;
         p->installed_ms = hp_jint(v, "installed_ms", 0);
         HP_JEACH(f, files) {
             const char *fp = hp_jstr(f, "path", ""), *sha = hp_jstr(f, "sha256", "");
             const char *from = hp_jstr(f, "repo", NULL), *at = hp_jstr(f, "revision", "");
             int64_t size = hp_jint(f, "size", 0);
-            ok = ok && safe_path(fp) && (hp_ends(fp, ".gguf") || (media && hp_ends(fp, ".safetensors"))) && size > 0 && size <= MAX_FILE &&
+            ok = ok && (lora ? lora_path(fp) && !p->n : safe_path(fp) && (hp_ends(fp, ".gguf") || (media && hp_ends(fp, ".safetensors")))) && size > 0 && size <= MAX_FILE &&
                  is_hex(sha, 64) && p->n < MAX_GGUF && (!from || (valid_repo(from) && is_hex(at, 40)));
             if (!ok) break;
             pfile *added = pack_add_file(p, fp, size, sha);
             if (from) file_from(added, from, at);
+            ok = safe_name(added->name, strlen(added->name));
         }
     }
     hp_json_free(v);
@@ -469,7 +506,7 @@ static void group_entries(listing *l, entry *en, size_t n) {
     pack **list = hp_alloc(ng * sizeof *list + 1);
     size_t np = 0;
     for (size_t i = 0; i < ng; i++) {
-        if (!safe_name(g[i].name, strlen(g[i].name)) || name_taken(g, ng, i)) {
+        if (!safe_name(g[i].name, strlen(g[i].name)) || is_lora_name(g[i].name) || name_taken(g, ng, i)) {
             g[i].drop = true;
             hp_log(HP_LOG_WARN, "%s: skipped a pack without a usable name", l->repo);
             continue;
@@ -489,12 +526,42 @@ static void group_entries(listing *l, entry *en, size_t n) {
     free(g);
 }
 
-static void listing_free(listing *l) {
-    while (l->packs) {
-        pack *p = l->packs;
-        l->packs = p->next;
+// "styles/Oil painting (v2).safetensors" becomes "lora-styles-Oil-painting--v2-"
+static void add_lora(listing *l, const char *path, int64_t size, const char *sha256, const char *trigger) {
+    char name[3 * MAX_NAME];
+    hp_snprintf(name, sizeof name, LORA "%.*s", (int)(strlen(path) - strlen(".safetensors")), path);
+    make_safe(name);
+    size_t n = strlen(name);
+    while (n && name[n - 1] == '.') name[--n] = '-';
+    pack **at = &l->loras;
+    while (*at && strcmp((*at)->name, name) < 0) at = &(*at)->next;
+    bool taken = false;
+    for (const pack *p = l->loras; p; p = p->next) taken = taken || hp_ieq(p->name, name);
+    pack *p = pack_new(l->repo, name);
+    pfile *f = pack_add_file(p, path, size, sha256);
+    if (taken || !safe_name(name, n) || !safe_name(f->name, strlen(f->name))) {
+        l->skipped++;
+        pack_free(p);
+        return;
+    }
+    p->revision = hp_strdup(l->revision);
+    p->license = l->license ? hp_strdup(l->license) : NULL;
+    p->trigger = trigger ? hp_strdup(trigger) : NULL;
+    p->next = *at;
+    *at = p;
+}
+
+static void free_packs(pack *p) {
+    for (pack *next; p; p = next) {
+        next = p->next;
         pack_free(p);
     }
+}
+
+static void listing_free(listing *l) {
+    free_packs(l->packs);
+    free_packs(l->loras);
+    free(l->bases);
     free(l->repo);
     free(l->revision);
     free(l->license);
@@ -509,6 +576,16 @@ static char *find_license(const hp_json *v) {
     return s && *s ? hp_strndup(s, hp_utf8_complete(s, strlen(s) > 100 ? 100 : strlen(s))) : NULL;
 }
 
+// The text of a field that is one text or a list of them, "a, b". NULL if there is none
+static char *join_texts(const hp_json *v) {
+    hp_buf b = {0};
+    if (v && v->type == HP_JSTR) hp_buf_str(&b, v->str);
+    if (v && v->type == HP_JARR) HP_JEACH(x, v) if (x->type == HP_JSTR && b.n < 200) hp_buf_fmt(&b, "%s%s", b.n ? ", " : "", x->str);
+    char *s = b.n ? hp_strndup(b.p, hp_utf8_complete(b.p, b.n > 300 ? 300 : b.n)) : NULL;
+    hp_buf_free(&b);
+    return s;
+}
+
 static bool parse_listing(const char *repo, const hp_json *v, listing *l, hp_err *e) {
     const char *sha = hp_jstr(v, "sha", ""), *id = hp_jstr(v, "id", "");
     const hp_json *files = hp_jget(v, "siblings"), *gated = hp_jget(v, "gated");
@@ -520,6 +597,9 @@ static bool parse_listing(const char *repo, const hp_json *v, listing *l, hp_err
     l->revision = hp_strdup(sha);
     l->license = find_license(v);
     l->gated = gated && (gated->type == HP_JSTR || gated->b);
+    l->bases = join_texts(hp_jget(hp_jget(v, "cardData"), "base_model"));
+    char *trigger = join_texts(hp_jget(hp_jget(v, "cardData"), "instance_prompt"));
+    int loras = 0;
     entry *en = hp_alloc((files->len < MAX_GGUF ? files->len : MAX_GGUF) * sizeof *en);
     size_t n = 0;
     HP_JEACH(f, files) {
@@ -527,8 +607,15 @@ static bool parse_listing(const char *repo, const hp_json *v, listing *l, hp_err
         const hp_json *lfs = hp_jget(f, "lfs");
         int64_t size = hp_jint(lfs, "size", 0);
         // without a published hash the content could not be checked, so such a file is not offered
-        if (n < MAX_GGUF && size == hp_jint(f, "size", size) && make_entry(path, size, hp_jstr(lfs, "sha256", ""), &en[n])) n++;
+        const char *sha256 = hp_jstr(lfs, "sha256", "");
+        if (size != hp_jint(f, "size", size)) continue;
+        if (n < MAX_GGUF && make_entry(path, size, sha256, &en[n])) n++;
+        else if (loras < MAX_GGUF && size > 0 && size <= MAX_LORA && is_hex(sha256, 64) && lora_path(path)) {
+            add_lora(l, path, size, sha256, trigger);
+            loras++;
+        }
     }
+    free(trigger);
     group_entries(l, en, n);
     free(en);
     return true;
@@ -1034,6 +1121,14 @@ static void fetch_chunks(void *arg) {
     }
 }
 
+static void file_url(hp_buf *url, const pack *p, const pfile *f) {
+    hp_buf_fmt(url, "https://huggingface.co/%s/resolve/%s/", f->repo ? f->repo : p->repo, f->repo ? f->revision : p->revision);
+    for (const char *c = f->path; *c; c++) {
+        if ((unsigned char)*c < 0x80 && (isalnum((unsigned char)*c) || strchr("/._-", *c))) hp_buf_ch(url, *c);
+        else hp_buf_fmt(url, "%%%02X", (unsigned char)*c);
+    }
+}
+
 static bool download_file(hp_hf *h, job *j, pfile *f, hp_err *e) {
     pack *p = j->p;
     char part[PATH_CAP], map[PATH_CAP];
@@ -1054,7 +1149,7 @@ static bool download_file(hp_hf *h, job *j, pfile *f, hp_err *e) {
     if (ok) ok = (t.map = hp_file_open(map, true, e)) != NULL;
     if (ok) {
         hp_buf url = {0};
-        hp_buf_fmt(&url, "https://huggingface.co/%s/resolve/%s/%s", f->repo ? f->repo : p->repo, f->repo ? f->revision : p->revision, f->path);
+        file_url(&url, p, f);
         t.url = url.p;
         hp_mutex_init(&t.map_lock);
         hp_thread *more[WORKERS - 1] = {0};
@@ -1123,6 +1218,7 @@ static bool verify_file(hp_hf *h, job *j, pfile *f, hp_err *e) {
 
 // Takes over the file list of a new listing and sorts out what is on the disk from before.
 static bool adopt_listing(hp_hf *h, job *j, hp_err *e) {
+    bool lora = is_lora_name(j->p->name);
     listing l = {.packs = pack_from_media(j->p->repo, j->p->name)};
     char final[PATH_CAP], part[PATH_CAP];
     // short trouble must not end a download that waited in the queue all night. Anything longer is reported soon
@@ -1133,7 +1229,7 @@ static bool adopt_listing(hp_hf *h, job *j, hp_err *e) {
         listed = list_repo(h, j->p->repo, &j->halt, &l, e);
     }
     if (!listed) return false;
-    pack *now = l.packs, *old = j->p;
+    pack *now = lora ? l.loras : l.packs, *old = j->p;
     while (now && !hp_ieq(now->name, old->name)) now = now->next;
     if (!now || (l.gated && !h->token)) {
         if (now) http_fail(h, old->repo, 403, e);
@@ -1179,6 +1275,8 @@ static bool adopt_listing(hp_hf *h, job *j, hp_err *e) {
         free(old->license);
         old->revision = hp_strdup(now->revision);
         old->license = now->license ? hp_strdup(now->license) : NULL;
+        free(old->trigger);
+        old->trigger = now->trigger ? hp_strdup(now->trigger) : NULL;
         j->relist = false;
         hp_unlock(&h->lock);
     }
@@ -1236,6 +1334,65 @@ static int64_t reserved(const hp_hf *h, const pack *p) {
     return sum;
 }
 
+// ---- what a LoRA is for ----------------------------------------------------
+// A .safetensors file begins with the length of a JSON text in 8 bytes, and that text, which names all its tensors.
+
+// Reads the first n bytes of the file, from path or, if that is NULL, from Hugging Face.
+static bool read_start(const hp_hf *h, job *j, const char *path, int64_t n, hp_buf *out) {
+    hp_buf_clear(out);
+    if (path) {
+        hp_file *in = hp_file_open(path, false, NULL);
+        if (!in) return false;
+        hp_buf_reserve(out, (size_t)n);
+        int64_t got = 0;
+        for (int64_t k = 0; got < n && (k = hp_file_pread(in, got, out->p + got, (size_t)(n - got))) > 0;) got += k;
+        hp_file_close(in);
+        out->n = (size_t)got;
+        return got == n;
+    }
+    hp_buf url = {0};
+    text_sink body = {0};
+    hp_https_res res = {0};
+    file_url(&url, j->p, &j->p->files[0]);
+    hp_https_req req = {.url = url.p, .bearer = h->token, .range_from = 0, .range_to = n - 1, .on_data = collect, .ud = &body, .cancel = &j->halt};
+    bool ok = hp_hf_fetch(&req, &res, NULL) && res.status == 206 && (int64_t)body.b.n == n;
+    hp_buf_free(&url);
+    hp_buf_free(out);
+    *out = body.b;
+    return ok;
+}
+
+// Says which of the image AIs the LoRA fits, as *fits and *lora of hp_lora_fits. false: the file could not be read.
+static bool inspect_lora(const hp_hf *h, job *j, const char *path, const pfile *f, uint32_t *fits, bool *lora) {
+    hp_buf b = {0};
+    int64_t have = f->size < 256 * 1024 ? f->size : 256 * 1024;
+    bool ok = f->size > 8 && read_start(h, j, path, have, &b);
+    *fits = 0;
+    *lora = false;
+    if (ok) {
+        uint64_t n = 0;
+        for (int i = 7; i >= 0; i--) n = n << 8 | (unsigned char)b.p[i];
+        if (n <= HP_LORA_HEADER && (int64_t)n <= f->size - 8) {
+            if ((int64_t)n > have - 8) ok = read_start(h, j, path, (int64_t)n + 8, &b);
+            hp_json *v = ok ? hp_json_parse(b.p + 8, (size_t)n, NULL) : NULL;
+            if (v) *fits = hp_lora_fits(v, lora);
+            hp_json_free(v);
+        }
+    }
+    hp_buf_free(&b);
+    return ok;
+}
+
+static bool refuse_lora(const pfile *f, bool lora, hp_err *e) {
+    char names[300] = "";
+    for (size_t i = 0; i < hp_media_count; i++) {
+        if (!hp_media_list[i].width) continue;
+        hp_snprintf(names + strlen(names), sizeof names - strlen(names), "%s%s", *names ? ", " : "", hp_media_list[i].name);
+    }
+    if (!lora) return hp_fail(e, "not_a_lora", "%s is not a LoRA. Cancel this download and choose another file.", f->name);
+    return hp_fail(e, "lora_unfit", "%s was made for another model. LoRAs work here for: %s. Cancel this download and choose another one.", f->name, names);
+}
+
 static bool run_job(hp_hf *h, job *j, hp_err *e) {
     pack *p = j->p;
     char path[PATH_CAP];
@@ -1250,6 +1407,11 @@ static bool run_job(hp_hf *h, job *j, hp_err *e) {
     hp_lock(&h->lock);
     while (h->sweeps && !halted(j)) hp_cond_wait(&h->cond, &h->lock);
     hp_unlock(&h->lock);
+    if (halted(j)) return false;
+    bool lora = is_lora_name(p->name), is = false;
+    uint32_t fits = 0;
+    // The start of the file already says whether it is of any use. If it cannot be had, the check after the download decides.
+    if (lora && !complete(p) && inspect_lora(h, j, NULL, &p->files[0], &fits, &is) && !fits) return refuse_lora(&p->files[0], is, e);
     if (halted(j)) return false;
     if (!complete(p)) {
         int64_t missing = p->bytes - sum_done(p), need = missing - reserved(h, p);
@@ -1269,6 +1431,12 @@ static bool run_job(hp_hf *h, job *j, hp_err *e) {
             set_file(h, j, p->files[i].name);
             if (!verify_file(h, j, &p->files[i], e)) return false;
         }
+    }
+    if (lora) {
+        pack_path(h, p, p->files[0].name, "", path);
+        if (!inspect_lora(h, j, path, &p->files[0], &fits, &is)) return hp_fail(e, "read_failed", "Could not read %s again to check it.", path);
+        if (!fits) return refuse_lora(&p->files[0], is, e);
+        p->fits = fits;
     }
     p->installed_ms = hp_unix_ms();
     if (!pack_write(h, p, INSTALLED, e)) return false;
@@ -1403,6 +1571,11 @@ static void open_pack(hp_hf *h, const char *repo, const char *name) {
     if (installed && current && complete(p)) {
         pack_path(h, p, UNFINISHED, "", path);
         if (hp_exists(path)) hp_remove(path);
+        if (is_lora_name(p->name)) {
+            bool is;
+            pack_path(h, p, p->files[0].name, "", path);
+            inspect_lora(h, NULL, path, &p->files[0], &p->fits, &is);     // another version of this program may know other AIs
+        }
         add_installed(h, p);
         return;
     }
@@ -1530,21 +1703,26 @@ bool hp_hf_repo(hp_hf *h, const char *repo, hp_jw *out, hp_err *e) {
         hp_jw_kstr(out, "revision", l.revision);
         hp_jw_kstr(out, "license", l.license);
         hp_jw_kbool(out, "gated", l.gated);
-        hp_jw_key(out, "packs");
-        hp_jw_arr(out);
-        for (const pack *p = l.packs; p; p = p->next) {
-            char id[3 * MAX_NAME + 4];
-            hp_snprintf(id, sizeof id, "%s:%s", p->repo, p->name);
-            hp_jw_obj(out);
-            hp_jw_kstr(out, "id", id);
-            hp_jw_kstr(out, "pack", p->name);
-            hp_jw_kint(out, "bytes", p->bytes);
-            hp_jw_kint(out, "files", (int64_t)p->n);
-            hp_jw_kint(out, "download_bytes", still_missing(h, p));
-            hp_jw_kbool(out, "installed", find_installed(h, p->repo, p->name) != NULL);
-            hp_jw_end(out);
+        hp_jw_kstr(out, "base_models", l.bases);
+        for (int lora = 0; lora < 2; lora++) {
+            hp_jw_key(out, lora ? "loras" : "packs");
+            hp_jw_arr(out);
+            for (const pack *p = lora ? l.loras : l.packs; p; p = p->next) {
+                char id[3 * MAX_NAME + 4];
+                hp_snprintf(id, sizeof id, "%s:%s", p->repo, p->name);
+                hp_jw_obj(out);
+                hp_jw_kstr(out, "id", id);
+                hp_jw_kstr(out, "pack", p->name);
+                if (lora) hp_jw_kstr(out, "file", p->files[0].path);
+                hp_jw_kint(out, "bytes", p->bytes);
+                hp_jw_kint(out, "files", (int64_t)p->n);
+                hp_jw_kint(out, "download_bytes", still_missing(h, p));
+                hp_jw_kbool(out, "installed", find_installed(h, p->repo, p->name) != NULL);
+                hp_jw_end(out);
+            }
+            hp_jw_arr_end(out);
         }
-        hp_jw_arr_end(out);
+        hp_jw_kint(out, "loras_skipped", l.skipped);
         hp_jw_end(out);
     }
     h->calls--;
@@ -1665,6 +1843,7 @@ void hp_hf_models(hp_hf *h, hp_jw *out) {
     hp_lock(&h->lock);
     for (const pack *p = h->installed; p; p = p->next) {
         char id[3 * MAX_NAME + 4];
+        if (is_lora_name(p->name)) continue;
         hp_snprintf(id, sizeof id, "%s:%s", p->repo, p->name);
         hp_jw_obj(out);
         hp_jw_kstr(out, "id", id);
@@ -1684,6 +1863,52 @@ void hp_hf_models(hp_hf *h, hp_jw *out) {
     hp_jw_arr_end(out);
 }
 
+void hp_hf_loras(hp_hf *h, hp_jw *out) {
+    hp_jw_arr(out);
+    hp_lock(&h->lock);
+    for (const pack *p = h->installed; p; p = p->next) {
+        char id[3 * MAX_NAME + 4];
+        if (!is_lora_name(p->name)) continue;
+        hp_snprintf(id, sizeof id, "%s:%s", p->repo, p->name);
+        const char *path = p->files[0].path, *slash = strrchr(path, '/'), *file = slash ? slash + 1 : path;
+        hp_jw_obj(out);
+        hp_jw_kstr(out, "id", id);
+        hp_jw_kstr(out, "repo", p->repo);
+        hp_jw_key(out, "name");
+        hp_jw_strn(out, file, strlen(file) - strlen(".safetensors"));
+        hp_jw_kstr(out, "trigger", p->trigger);
+        hp_jw_key(out, "fits");
+        hp_jw_arr(out);
+        for (size_t i = 0; i < hp_media_count && i < 32; i++) if (p->fits >> i & 1) hp_jw_str(out, hp_media_list[i].id);
+        hp_jw_arr_end(out);
+        hp_jw_kint(out, "bytes", p->bytes);
+        hp_jw_kstr(out, "license", p->license);
+        hp_jw_kstr(out, "revision", p->revision);
+        hp_jw_kint(out, "installed_ms", p->installed_ms);
+        hp_jw_end(out);
+    }
+    hp_unlock(&h->lock);
+    hp_jw_arr_end(out);
+}
+
+bool hp_hf_lora_path(hp_hf *h, const char *id, const hp_media *ai, char *file, size_t cap, hp_err *e) {
+    char repo[2 * MAX_NAME + 2], name[2 * MAX_NAME + 2], path[PATH_CAP];
+    if (!split_id(id, repo, name, sizeof repo, e)) return false;
+    hp_lock(&h->lock);
+    const pack *p = find_installed(h, repo, name);
+    bool ok = p && is_lora_name(p->name), fits = false;
+    for (size_t i = 0; ok && i < hp_media_count && i < 32; i++) fits = fits || (&hp_media_list[i] == ai && p->fits >> i & 1);
+    if (!ok) hp_fail(e, "model_not_found", "The LoRA %s is not installed.", id);
+    else if (!fits) ok = hp_fail(e, "bad_request", "The LoRA %s does not fit %s.", id, ai->name);
+    else {
+        pack_path(h, p, p->files[0].name, "", path);
+        ok = hp_file_size(path) == p->files[0].size ? hp_strcpy(file, cap, path) || hp_fail(e, "path_too_long", "The path of %s is too long.", id) :
+             hp_fail(e, "model_damaged", "The file of the LoRA %s is missing or damaged. Delete it and download it again.", id);
+    }
+    hp_unlock(&h->lock);
+    return ok;
+}
+
 bool hp_hf_find(hp_hf *h, const char *want, hp_kind kind, char *id, size_t cap) {
     char repo[2 * MAX_NAME + 2], name[2 * MAX_NAME + 2];
     if (*want && !split_id(want, repo, name, sizeof repo, NULL)) return false;
@@ -1691,9 +1916,10 @@ bool hp_hf_find(hp_hf *h, const char *want, hp_kind kind, char *id, size_t cap) 
     const pack *p = *want ? find_installed(h, repo, name) : h->installed;
     while (p && !*want) {
         const hp_media *m = find_media(p->repo, p->name);
-        if ((m ? m->kind : HP_CHAT) == kind) break;
+        if ((m ? m->kind : HP_CHAT) == kind && !is_lora_name(p->name)) break;
         p = p->next;
     }
+    if (p && is_lora_name(p->name)) p = NULL;        // nothing that can be loaded by itself
     bool ok = p && hp_snprintf(id, cap, "%s:%s", p->repo, p->name);
     hp_unlock(&h->lock);
     return ok;
@@ -1704,7 +1930,7 @@ bool hp_hf_model_path(hp_hf *h, const char *id, char *file, size_t cap, hp_err *
     if (!split_id(id, repo, name, sizeof repo, e)) return false;
     hp_lock(&h->lock);
     pack *p = find_installed(h, repo, name);
-    bool ok = p != NULL;
+    bool ok = p && !is_lora_name(p->name);
     if (!ok) unknown_model(id, e);
     else {
         int64_t done = measure(h, p);
@@ -1750,6 +1976,8 @@ void hp_hf_media(hp_hf *h, hp_jw *out) {
         }
         hp_jw_arr_end(out);
         hp_jw_kint(out, "max_seconds", m->max_seconds);
+        hp_jw_kbool(out, "edits", m->edits);
+        hp_jw_kbool(out, "takes_loras", m->width > 0);
         hp_jw_end(out);
         pack_free(p);
     }

@@ -1,5 +1,6 @@
 #include "media.h"
 
+#include <math.h>
 #include <string.h>
 
 const char *const hp_kind_names[HP_KINDS] = {"chat", "image", "video"};
@@ -22,6 +23,7 @@ static const hp_media list[] = {
         },
         .steps = 8, .cfg = 1, .sampler = "euler",
         .sizes = {{1024, 1024}, {1280, 720}, {720, 1280}, {1216, 832}, {832, 1216}, {512, 512}},
+        .blocks = {{"layers", 30}, {"noise_refiner", 2}, {"context_refiner", 2}}, .width = 3840,
     },
     {
         .id = "Green-Sky/FastWan2.2-TI2V-5B-FullAttn-GGUF:video-Q8_0", .kind = HP_VIDEO,
@@ -43,7 +45,7 @@ static const hp_media list[] = {
     {
         .id = "leejet/FLUX.2-klein-4B-GGUF:image-Q8_0", .kind = HP_IMAGE,
         .name = "FLUX.2 klein",
-        .about = "Makes pictures from a description, faster than Z-Image Turbo. 4 billion parameters, 4 steps.",
+        .about = "Makes pictures from a description, faster than Z-Image Turbo, and edits pictures that you give it. 4 billion parameters, 4 steps.",
         .license = "Apache-2.0", .license_url = APACHE,
         .files = {
             {"diffusion_model_path", "leejet/FLUX.2-klein-4B-GGUF", "3b1f5a9dc3abb32238b053aeb3d823c30afdacbd", "flux-2-klein-4b-Q8_0.gguf",
@@ -55,6 +57,9 @@ static const hp_media list[] = {
         },
         .steps = 4, .cfg = 1, .sampler = "euler",
         .sizes = {{1024, 1024}, {1280, 720}, {720, 1280}, {1216, 832}, {832, 1216}, {512, 512}},
+        .edits = true,
+        // one name in the publisher's files, the other in those made for Diffusers
+        .blocks = {{"double_blocks", 5}, {"single_blocks", 20}, {"transformer_blocks", 5}, {"single_transformer_blocks", 20}}, .width = 3072,
     },
     {
         .id = "unsloth/Qwen-Image-2512-GGUF:image-Q4_K_M", .kind = HP_IMAGE,
@@ -75,6 +80,7 @@ static const hp_media list[] = {
         // 1, 7/8 ... 1/8 with a shift of 3, as in the publisher's generate_with_diffusers.py
         .steps = 8, .cfg = 1, .sampler = "euler", .sigmas = {1.0f, 0.954545f, 0.9f, 0.833333f, 0.75f, 0.642857f, 0.5f, 0.3f, 0},
         .sizes = {{1024, 1024}, {1328, 1328}, {1280, 720}, {720, 1280}, {1664, 928}, {928, 1664}, {512, 512}},
+        .blocks = {{"transformer_blocks", 60}}, .width = 3072,
     },
     {
         .id = "QuantStack/Wan2.2-TI2V-5B-GGUF:video-Q8_0", .kind = HP_VIDEO,
@@ -124,4 +130,107 @@ int64_t hp_media_bytes(const hp_media *m) {
 // These models work on groups of 4 or 8 frames after the first one.
 int hp_media_frames(const hp_media *m, int seconds) {
     return m->kind == HP_VIDEO ? seconds * m->fps + 1 : 0;
+}
+
+// ---- LoRAs ----------------------------------------------------------------
+
+// "transformer.single_transformer_blocks.7.attn.to_out.lora_A.weight" and "lora_unet_single_blocks_7_linear2.lora_down.weight"
+// both name a layer and its number. Gives the number, or -1, and where the text before it ends.
+static int block_number(const char *s, size_t *end) {
+    for (const char *p = s; (p = strchr(p, '_')) != NULL; p++) {
+        size_t n = strspn(p + 1, "0123456789");
+        if (!n || n > 4 || p[1 + n] != '_') continue;
+        int v = 0;
+        for (size_t i = 0; i < n; i++) v = v * 10 + (p[1 + i] - '0');
+        *end = (size_t)(p - s);
+        return v;
+    }
+    return -1;
+}
+
+static bool ends_with_block(const char *s, size_t n, const char *name) {
+    size_t k = strlen(name);
+    if (n < k || memcmp(s + n - k, name, k) != 0) return false;
+    // "single_transformer_blocks" are not the "transformer_blocks"
+    return n == k || (s[n - k - 1] == '_' && !(n - k >= 7 && !memcmp(s + n - k - 7, "single_", 7)));
+}
+
+uint32_t hp_lora_fits(const hp_json *header, bool *lora) {
+    typedef struct { int known, wide, thin; bool over; } tally;
+    tally t[32] = {{0}};
+    int numbered = 0;
+    size_t count = hp_media_count < 32 ? hp_media_count : 32;
+    *lora = false;
+    HP_JEACH(x, header) {
+        char s[300];
+        if (!x->key || !strcmp(x->key, "__metadata__") || !hp_strcpy(s, sizeof s, x->key)) continue;
+        for (char *c = s; *c; c++) if (*c == '.') *c = '_';
+        if (!strstr(s, "lora_") && !strstr(s, "lokr_") && !strstr(s, "hada_")) continue;
+        *lora = true;
+        size_t end = 0;
+        int no = block_number(s, &end);
+        if (no < 0 || hp_starts(s, "lora_te") || hp_starts(s, "text_encoder")) continue;     // the text encoder stays as it is
+        numbered++;
+        // the first of the two matrices has the width of the layer: [rank, width]
+        const hp_json *shape = hp_jget(x, "shape");
+        bool first = (strstr(s, "lora_A") || strstr(s, "lora_down")) && shape && shape->len == 2;
+        double width = first ? shape->child->next->num : 0;
+        for (size_t i = 0; i < count; i++) {
+            const hp_media *m = &hp_media_list[i];
+            for (int k = 0; k < HP_MEDIA_BLOCKS && m->blocks[k].name; k++) {
+                if (!ends_with_block(s, end, m->blocks[k].name)) continue;
+                t[i].known++;
+                t[i].over = t[i].over || no >= m->blocks[k].n;
+                if (first && width == m->width) t[i].wide++;
+                else if (first) t[i].thin++;
+                break;
+            }
+        }
+    }
+    uint32_t fits = 0;
+    for (size_t i = 0; i < count; i++) {
+        // a few numbered parts outside of the layers are normal, for example "t_embedder.mlp.0"
+        bool ok = t[i].known && !t[i].over && t[i].known * 10 >= numbered * 9 && (t[i].wide || !t[i].thin);
+        if (ok) fits |= UINT32_C(1) << i;
+    }
+    return fits;
+}
+
+// ---- pictures that people send --------------------------------------------
+
+bool hp_image_size(const void *data, size_t n, int *w, int *h) {
+    const uint8_t *p = data;
+    static const uint8_t png[] = {0x89, 'P', 'N', 'G', '\r', '\n', 0x1A, '\n'};
+    if (n >= 24 && !memcmp(p, png, 8) && !memcmp(p + 12, "IHDR", 4)) {
+        if (p[16] || p[17] || p[20] || p[21]) return false;      // more than 65535
+        *w = p[18] << 8 | p[19];
+        *h = p[22] << 8 | p[23];
+        return *w && *h;
+    }
+    if (n < 4 || p[0] != 0xFF || p[1] != 0xD8) return false;
+    for (size_t i = 2; i + 9 < n;) {
+        if (p[i] != 0xFF) return false;
+        uint8_t mark = p[i + 1];
+        if (mark == 0xFF) {                                      // filler
+            i++;
+            continue;
+        }
+        if (mark >= 0xC0 && mark <= 0xCF && mark != 0xC4 && mark != 0xC8 && mark != 0xCC) {
+            *h = p[i + 5] << 8 | p[i + 6];
+            *w = p[i + 7] << 8 | p[i + 8];
+            return *w && *h;
+        }
+        if (mark == 0xDA || mark == 0xD9) return false;
+        i += 2 + (size_t)(p[i + 2] << 8 | p[i + 3]);
+    }
+    return false;
+}
+
+bool hp_edit_size(int w, int h, int *out_w, int *out_h) {
+    double most = 1024.0 * 1024, least = 512.0 * 512, area = (double)w * h;
+    if (w > 4 * (double)h || h > 4 * (double)w) return false;
+    double by = area > most ? sqrt(most / area) : area < least ? sqrt(least / area) : 1;
+    *out_w = (int)(w * by / 16 + 0.5) * 16;
+    *out_h = (int)(h * by / 16 + 0.5) * 16;
+    return true;
 }

@@ -7,9 +7,9 @@
 
 int hp_status_of(const hp_err *e) {
     static const struct { const char *code; int status; } map[] = {
-        {"bad_request", 400}, {"bad_json", 400}, {"bad_setting", 400}, {"bad_id", 400}, {"bad_repo", 400}, {"bad_context", 400},
+        {"bad_request", 400}, {"bad_json", 400}, {"bad_setting", 400}, {"bad_id", 400}, {"bad_repo", 400}, {"bad_context", 400}, {"bad_image", 400}, {"no_editing", 400},
         {"tools_not_allowed", 400}, {"not_a_folder", 400}, {"context_overflow", 400}, {"path_too_long", 400}, {"too_large", 413}, {"repo_gated", 403},
-        {"not_found", 404}, {"repo_not_found", 404}, {"pack_not_found", 404}, {"model_not_found", 404}, {"download_not_found", 404},
+        {"not_found", 404}, {"repo_not_found", 404}, {"pack_not_found", 404}, {"model_not_found", 404}, {"download_not_found", 404}, {"approval_not_found", 404},
         {"no_model", 409}, {"wrong_model", 409}, {"busy", 409}, {"mode_not_available", 409}, {"model_in_use", 409}, {"file_in_use", 409},
         {"engine_missing", 409}, {"engine_mismatch", 409},
         {"changed_on_disk", 409}, {"exists", 409}, {"already_installed", 409}, {"model_damaged", 409}, {"queue_full", 429},

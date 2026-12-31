@@ -24,6 +24,32 @@ static void check_json(const char *in, const char *want) {
     free(got);
 }
 
+static void test_base64(void) {
+    static const char *const pairs[][2] = {{"f", "Zg=="}, {"fo", "Zm8="}, {"foo", "Zm9v"}, {"foob", "Zm9vYg=="}, {"\xff\xfe\xfd", "//79"}};
+    static const char *const bad[] = {"", "Z", "Zg", "Zg=", "Zg===", "Z===", "====", "Zm9v\n", "Zm 9", "Zm9v!", "Zg==Zg==", "Z=9v", "-_79", "Zh=="};
+    hp_buf b = {0};
+    for (size_t i = 0; i < HP_COUNT(pairs); i++) {
+        hp_buf_clear(&b);
+        hp_base64_add(&b, pairs[i][0], strlen(pairs[i][0]));
+        CHECK_STR(hp_buf_cstr(&b), pairs[i][1]);
+        hp_buf_clear(&b);
+        CHECK(hp_base64_decode(pairs[i][1], strlen(pairs[i][1]), &b) && b.n == strlen(pairs[i][0]) && !strcmp(hp_buf_cstr(&b), pairs[i][0]));
+    }
+    for (size_t i = 0; i + 1 < HP_COUNT(bad); i++) {     // the last one only has odd spare bits
+        hp_buf_clear(&b);
+        if (hp_base64_decode(bad[i], strlen(bad[i]), &b)) fprintf(stderr, "%s\n", bad[i]);
+        CHECK(!hp_base64_decode(bad[i], strlen(bad[i]), &b));
+    }
+    unsigned char all[1000];
+    hp_buf t = {0};
+    for (size_t i = 0; i < sizeof all; i++) all[i] = (unsigned char)(i * 7 + i / 256);
+    hp_base64_add(&t, all, sizeof all);
+    hp_buf_clear(&b);
+    CHECK(hp_base64_decode(t.p, t.n, &b) && b.n == sizeof all && !memcmp(b.p, all, sizeof all));
+    hp_buf_free(&t);
+    hp_buf_free(&b);
+}
+
 static void test_json(void) {
     check_json(" { \"a\" : [1, 2.5, -3e2, true, false, null], \"b\":{} } ", "{\"a\":[1,2.5,-300,true,false,null],\"b\":{}}");
     check_json("\"\\u00e9\\ud83d\\ude00\\n\\\"\\/\"", "\"\xC3\xA9\xF0\x9F\x98\x80\\n\\\"/\"");
@@ -343,6 +369,7 @@ int main(int argc, char **argv) {
     char self[2048];
     hp_exe_path(self, sizeof self);
     test_json();
+    test_base64();
     test_json_mutations();
     test_sha();
     test_text();

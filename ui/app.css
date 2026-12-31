@@ -109,6 +109,15 @@ nav a:focus-visible { outline-offset: -5px; border-radius: 9px; }
 .notice p { flex: 1; overflow-wrap: anywhere; }
 .notice button { min-height: 30px; }
 .notice .quiet { color: inherit; }
+/* questions of other AIs that wait for a person, above every page */
+#asks { flex: none; display: grid; gap: 8px; max-height: 50vh; overflow: auto; padding: 12px var(--gap); border-bottom: var(--rule); }
+#asks:empty { display: none; }
+.call { width: 100%; padding: 12px 14px; border: var(--rule); border-radius: 13px; background: var(--card); color: var(--ink2); font-size: 14px; line-height: 1.5; }
+.call.wait { border-color: var(--amber); }
+#asks .call { max-width: 1156px; margin: 0 auto; }
+.call pre { max-height: 260px; overflow: auto; margin: 8px 0 0; padding: 9px 12px; border-radius: 9px; background: var(--code); color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere; }
+.call pre:empty { display: none; }
+.call .acts { margin: 10px 0 0; gap: 8px; }
 
 /* positioned, so that hidden texts scroll with it and not with the whole page */
 main, .log { position: relative; }
@@ -243,6 +252,22 @@ details[open] > summary .icon { transform: rotate(180deg); }
 .try:not(.fresh) .logs:not(:has(> .log:focus-visible)) + .composer::before { content: ""; position: absolute; inset: -19px -1px auto; height: 18px; pointer-events: none; background: linear-gradient(transparent, light-dark(var(--card), var(--ground))); }
 .composer textarea { display: block; width: 100%; min-height: 42px; max-height: 30dvh; padding: 6px 8px; border: 0; border-radius: 10px; background: none; box-shadow: none; resize: none; font-size: 16px; line-height: 1.5; }
 .for { display: contents; }
+.extra, .source { margin-bottom: 8px; padding: 8px 12px; border-radius: 12px; background: var(--soft); }
+.extra .hint { max-width: none; font-size: 13px; }
+.extra ul { max-height: 30dvh; overflow: auto; }
+.extra li { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 12px; padding: 5px 0; }
+.extra li > label:first-child { flex: 1 1 200px; display: flex; align-items: center; gap: 9px; min-width: 0; overflow-wrap: anywhere; font-weight: 500; }
+.extra small { font-size: 12px; color: var(--ink3); }
+.extra li > small { flex: 1 0 100%; padding-left: 27px; }
+.extra input[type=number] { width: 78px; min-height: 30px; margin-left: 6px; padding: 0 6px; }
+input[type=checkbox] { flex: none; width: 18px; min-height: 18px; height: 18px; accent-color: var(--a); }
+.source { display: flex; align-items: center; gap: 12px; }
+.source img { flex: none; width: 56px; height: 56px; border-radius: 8px; object-fit: contain; background: var(--card); }
+.source p { flex: 1; display: grid; min-width: 0; font-size: 13px; color: var(--ink3); }
+.source b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); }
+.drop .composer { border-color: var(--focus); box-shadow: var(--mid), 0 0 0 3px color-mix(in srgb, var(--focus) 28%, transparent); }
+button.ghost { border: 0; background: none; box-shadow: none; line-height: 1.55; }
+button.ghost[aria-expanded=true] { background: var(--press); color: var(--ink); }
 .tools { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-top: 6px; }
 .ghost { position: relative; flex: none; display: inline-flex; align-items: center; gap: 6px; max-width: 220px; min-height: 36px; padding: 0 9px; border-radius: 10px; color: var(--ink3); font-size: 13px; font-weight: 500; white-space: nowrap; text-decoration: none; }
 .ghost:hover { background: var(--soft); color: var(--ink); }
@@ -263,6 +288,8 @@ button.send { flex: none; width: 38px; padding: 0; border-radius: 50%; box-shado
 /* pictures and videos: as large as the column and the window allow, and never larger than they are */
 .shot { display: grid; place-content: center; width: min(100%, var(--w), 50dvh * var(--r)); aspect-ratio: var(--r); border-radius: 13px; background: var(--soft); }
 .log > .hint { max-width: none; }
+.made .from { display: flex; align-items: center; gap: 10px; margin-top: 10px; font-size: 13px; color: var(--ink3); }
+.from img { width: 48px; height: 48px; border-radius: 8px; object-fit: contain; background: var(--soft); }
 .made .body { margin-top: 12px; color: var(--ink); line-height: 1.55; white-space: pre-wrap; }
 /* their choices need the room, so the progress has a line of its own */
 #for-make .ghost { max-width: none; }
@@ -391,6 +418,7 @@ svg .mid { text-anchor: middle; }
 .saved { font-size: 13px; color: var(--ink3); }
 .saved.no { color: var(--bad); }
 #set-load { margin-top: 14px; }
+.give { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 14px; margin-top: 10px; padding: 6px 6px 6px 14px; border: var(--rule); border-radius: 11px; background: var(--code); overflow-wrap: anywhere; }
 fieldset { border: 0; }
 legend { padding: 26px 0 8px; color: var(--ink3); font-size: 12px; font-weight: 500; letter-spacing: .04em; text-transform: uppercase; }
 #pc { margin-top: 14px; }

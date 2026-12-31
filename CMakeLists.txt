@@ -39,7 +39,7 @@ add_custom_command(OUTPUT ${CMAKE_BINARY_DIR}/ui_files.c
 
 # the server, shared with the tests
 add_library(hp STATIC src/base.c src/sha256.c src/http.c src/hf.c src/prompt.c src/media.c src/model.c src/metrics.c src/contexts.c
-  src/app.c src/chat.c src/generate.c src/bench.c ${CMAKE_BINARY_DIR}/ui_files.c)
+  src/app.c src/mcp_server.c src/chat.c src/generate.c src/bench.c ${CMAKE_BINARY_DIR}/ui_files.c)
 target_include_directories(hp PUBLIC src)
 if(WIN32)
   target_sources(hp PRIVATE src/plat_win32.c src/https_win32.c)

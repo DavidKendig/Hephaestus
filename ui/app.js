@@ -88,9 +88,14 @@ function left(s) {
 }
 const list = (...a) => a.filter(Boolean).join(', ');
 const packOf = id => id.slice(id.lastIndexOf(':') + 1), nameOf = id => id.slice(0, id.lastIndexOf(':')).split('/').pop().replace(/[-_.]gguf$/i, '');
-const mediaOf = id => S.media.find(m => m.id === id), kindOf = id => (mediaOf(id) || { kind: 'chat' }).kind;
-const fullName = id => !id ? 'The model' : kindOf(id) === 'chat' ? `${nameOf(id)} ${packOf(id)}` : mediaOf(id).name;
+const mediaOf = id => S.media.find(m => m.id === id), kindOf = id => mediaOf(id) ? mediaOf(id).kind : packOf(id).startsWith('lora-') ? 'lora' : 'chat';
+const loraOf = id => S.loras.find(l => l.id === id);
+// many are published under the name that the training program gave to the file, which says nothing
+const loraName = l => /^(pytorch_|adapter_)?(lora|model)?_?(weights|model|lora)?$/i.test(l.name) ? l.repo.split('/').pop() : l.name;
+const fullName = id => !id ? 'The model' : { chat: () => `${nameOf(id)} ${packOf(id)}`, lora: () => loraName({ name: packOf(id).slice(5), repo: nameOf(id), ...loraOf(id) }) }[kindOf(id)]?.() ?? mediaOf(id).name;
 const errText = e => !e ? '' : String(e.message || e.code || e);
+// What somebody is asked to allow must look like what it is: characters that are invisible or turn the text around are written out.
+const exact = s => String(s ?? '').replace(/[^\P{C}\n\t]|[\u2028\u2029]/gu, c => `\\u{${c.codePointAt(0).toString(16)}}`);
 const announce = s => { $('live').textContent = s; };
 
 // ---- server ----
@@ -159,7 +164,13 @@ async function refresh() { if (polling) await polling; await poll(); }
 
 async function loop() {
   for (;;) {
-    while (document.hidden) await new Promise(r => document.addEventListener('visibilitychange', r, { once: true }));
+    // in a tab that nobody sees it only looks now and then whether another AI waits for an answer, and says so in the title
+    while (document.hidden) {
+      const seen = new AbortController();
+      await new Promise(r => { document.addEventListener('visibilitychange', r, { once: true, signal: seen.signal }); setTimeout(r, 10000); });
+      seen.abort();
+      if (document.hidden) await poll();
+    }
     await Promise.all([poll(), pollMetrics()]);
     await new Promise(r => setTimeout(r, 1000));
   }
@@ -205,19 +216,39 @@ function drawNotices() {
   });
 }
 
+// Another AI wants something that changes this computer. It waits until somebody decides here, on whatever page they are.
+function drawAsks() {
+  const all = online && S ? S.approvals : [];
+  sync('asks', all, q => {
+    const answer = allow => async e => {
+      const both = [...e.target.parentNode.children], lock = on => both.forEach(b => { b.disabled = on; });
+      lock(true);
+      try { await api('approvals', { id: q.id, allow }); } catch (x) { lock(false); oops(x); }
+      refresh();
+    };
+    announce(`${q.who} asks for your permission.`);
+    return h('div.call.wait', { role: 'group', 'aria-label': 'Question from another AI' }, h('p', h('b', exact(q.who)), ' wants to ', h('b', exact(q.title)), '.'), h('pre', { tabIndex: q.detail ? 0 : -1 }, exact(q.detail)),
+      h('div.acts', button('Allow', answer(true), 'main'), button('Refuse', answer(false))));
+  });
+  document.title = (all.length ? 'Permission needed - ' : '') + (PAGES[page] ? PAGES[page] + ' - ' : '') + 'Hephaestus';
+}
+
 // ---- the housing: five AIs, the model, the pages ----
 const KINDS = {   // what the screen says about each kind of AI
   chat: { tag: 'Chat and code', ai: 'chat model', get: 'Get a chat model', busy: 'Answering', stops: 'The running answer or benchmark stops.', step: ['Ask something and see how fast it answers.', 'Open the chat'],
     ask: 'What do you want to test?', start: 'Start with a question of your own or one of these. Nothing is saved: the conversation is gone when you close this page.',
     box: ['Write a message', 'Your message'], word: 'question', hint: 'Enter sends, Shift+Enter starts a new line' },
   image: { tag: 'Images', ai: 'image AI', get: 'Get an image AI', busy: 'Making a picture', stops: 'The unfinished picture is lost.', step: ['Describe a picture and see how it turns out.', 'Describe a picture'],
+    edit: { ask: 'What should change?', start: 'Describe the change and what should stay as it is.', box: ['Describe what should change', 'What should change in the picture'],
+      ideas: ['Make it winter with snow, keep everything else', 'Replace the background with a plain light gray wall'] },
     ask: 'What should the picture show?', start: 'Describe it in your own words or start with one of these. Nothing is saved: the pictures are gone when you close this page.',
     box: ['Describe the picture', 'Description of the picture'], word: 'description', hint: 'Enter makes the picture, Shift+Enter starts a new line',
     thing: 'picture', gone: 'The pictures are gone when you close this page. Save the ones that you want to keep.' },
   video: { tag: 'Videos', ai: 'video AI', get: 'Get a video AI', busy: 'Making a video', stops: 'The unfinished video is lost.', step: ['Describe a video and see how it turns out.', 'Describe a video'],
     ask: 'What should the video show?', start: 'Describe what happens or start with one of these. Nothing is saved: the videos are gone when you close this page.',
     box: ['Describe the video', 'Description of the video'], word: 'description', hint: 'Enter makes the video, Shift+Enter starts a new line',
-    thing: 'video', gone: 'The videos are gone when you close this page. Save the ones that you want to keep.' }
+    thing: 'video', gone: 'The videos are gone when you close this page. Save the ones that you want to keep.' },
+  lora: { tag: 'LoRA' }     // no AI, but it is downloaded like one
 };
 const modeOf = id => S.modes.find(m => m.id === id), modes = () => S.modes.filter(m => m.kind === 'chat');   // the others have no settings
 const kind = () => modeOf(S.mode).kind, ofKind = k => S.models.filter(m => m.kind === k);
@@ -294,7 +325,6 @@ function route() {
   page = PAGES[want] ? want : S.models.length ? 'try' : 'models';
   for (const p in PAGES) show('v-' + p, p === page && (S || p !== 'try'));   // where its message box stands depends on the state
   for (const a of $('nav').children) attr(a, 'aria-current', a.hash === '#/' + page ? 'page' : null);
-  document.title = PAGES[page] + ' - Hephaestus';
   document.body.dataset.page = page;
   $('main').scrollTop = 0;
   if (S) render();
@@ -304,6 +334,7 @@ function route() {
 let seen = false;
 function render() {
   drawNotices();
+  drawAsks();
   drawTop();
   document.body.classList.toggle('stale', !online);
   if (!S) return;
@@ -520,10 +551,21 @@ const IDEAS = {
 const chats = {};   // one conversation or list of pictures per AI
 let shown = null;   // the one on the screen
 const box = $('try-text');
+// The image or video AI that a description goes to: the loaded one, else the one that would be loaded.
+function aiFor(k) {
+  const all = S.media.filter(m => m.kind === k);
+  return all.find(m => m.id === S.worker.model_id && m.installed) || all.find(m => m.id === defaultId()) || all[0];
+}
 
 // What has to happen before the active mode can be used: title, explanation, and the button for the next step. Null if it can.
 function missing() {
   const w = S.worker, k = kind(), a = KINDS[k], mine = ofKind(k), d = S.downloads.find(x => kindOf(x.id) === k);
+  const source = chats[S.mode] && chats[S.mode].source, editors = S.media.filter(m => m.kind === k && m.edits), editor = editors.find(m => m.installed) || editors[0];
+  if (source && editor && !aiFor(k).edits) {
+    const name = editor.name, what = `${aiFor(k).name} only makes new pictures. ${name} can change yours.`;
+    if (editor.installed) return { title: 'This AI cannot change pictures', text: what, label: 'Load ' + name, run: btn => load(editor.id, btn) };
+    return { title: 'This AI cannot change pictures', text: `${what} It is a download of ${disk(editor.download_bytes)}.`, label: 'Get ' + name, run: () => getOne(k) };
+  }
   if (can()) return null;
   if (!mine.length && d) return { title: 'The download is not finished yet', text: list(DL[d.state], left(d.eta_s)) + '.', label: 'Show the download', run: () => go('models') };
   if (!mine.length) return { title: `No ${a.ai} is installed`, label: a.get, run: () => getOne(k),
@@ -536,7 +578,7 @@ function missing() {
 }
 
 function drawTry() {
-  const m = modeOf(S.mode), a = KINDS[m.kind], talk = m.kind === 'chat';
+  const m = modeOf(S.mode), talk = m.kind === 'chat', a = { ...KINDS[m.kind], ...chats[m.id]?.source && KINDS[m.kind].edit };
   if (!chats[m.id]) {
     chats[m.id] = { mode: m.id, kind: m.kind, turns: [], run: null, draft: '', seed: '', log: h('div.log', { role: talk ? 'log' : 'region', 'aria-live': 'off', 'aria-label': talk ? 'Conversation' : a.tag, tabIndex: 0 }) };
     const n = chats[m.id], l = n.log;
@@ -554,21 +596,22 @@ function drawTry() {
     if (shown) shown.draft = box.value;
     shown = c;
     for (const k in chats) show(chats[k].log, chats[k] === c);
-    attr(box, 'placeholder', a.box[0]); attr(box, 'aria-label', a.box[1]);
     $('make-seed').value = c.seed;
     setBox(c.draft);
   }
+  attr(box, 'placeholder', a.box[0]); attr(box, 'aria-label', a.box[1]);
   text('h-try', 'Try ' + m.name); text('make-go', 'Make ' + a.thing);
   if (talk) {
     options($('try-effort'), EFFORT, m.effort);
     text('try-ctx', (itemOf(m.context_id) || {}).title || m.context_id || 'none');
     $('try-new').disabled = !c.turns.length;
   } else drawChoices(c);
+  show('loras-box', !talk && c.open && !$('make-loras').hidden);
   const gap = missing(), blank = !c.turns.length && (gap ? gap.title + gap.text + (gap.label || '') : a.start) + $('setup').hidden;
   $('v-try').classList.toggle('fresh', !!blank);
   if (blank && c.blank !== blank) c.log.replaceChildren(h('div.blank', svg('svg', { class: 'mark', 'aria-hidden': true }, svg('use', { href: '#mark' })),
     h('h3', gap ? gap.title : a.ask), h('p', gap ? gap.text : a.start),
-    h('div.acts', ...!gap ? IDEAS[m.id].map(t => button(t, () => { setBox(t); box.focus(); }, 'idea')) : gap.label && $('setup').hidden ? [button(gap.label, e => gap.run(e.target), 'main')] : [])));
+    h('div.acts', ...!gap ? (a.ideas || IDEAS[m.id]).map(t => button(t, () => { setBox(t); box.focus(); }, 'idea')) : gap.label && $('setup').hidden ? [button(gap.label, e => gap.run(e.target), 'main')] : [])));
   c.blank = blank;
   show('next', gap && !blank && !c.run && !gap.wait);
   if (gap) { text('next-text', `${gap.title}. ${gap.text}`); text('next-go', gap.label); show('next-go', gap.label); $('next-go')._do = gap.run; }
@@ -608,8 +651,9 @@ function addTurn(c, role, content) {
 function send(e) {
   e.preventDefault();
   const c = shown, s = box.value.trim();
-  if (!s || !c || c.run || !can() || !online) return;
-  if (c.kind !== 'chat') return $('make-seed').reportValidity() && make(c, { prompt: s, size: c.size, seconds: c.seconds, seed: c.seed ? +c.seed : undefined });
+  if (!s || !c || c.run || missing() || !online) return;
+  if (c.kind !== 'chat') return $('make-seed').reportValidity() && make(c, { prompt: s, size: c.size, seconds: c.seconds, seed: c.seed ? +c.seed : undefined, ...c.kind === 'image' && {
+    image: c.source && c.source.url, loras: chosen(c).map(l => ({ id: l.id, strength: c.loras.get(l.id) })) } }, c.source);
   addTurn(c, 'user', s);
   setBox('');
   c.log.scrollTop = c.log.scrollHeight;
@@ -717,17 +761,80 @@ function fresh(c) {
 // ---- pictures and videos: the same page with another form, newest first ----
 const shape = s => { const [w, hi] = s.split('x'); return [`${w} x ${hi}`, +w > +hi ? 'wide' : +w < +hi ? 'tall' : 'square']; };
 
+const LORAS = 4;   // the most that the server takes at once
+const fitting = c => S.loras.filter(l => l.fits.includes((aiFor(c.kind) || {}).id)), chosen = c => c.loras ? fitting(c).filter(l => c.loras.has(l.id)) : [];
+
 function drawChoices(c) {
-  const all = S.media.filter(m => m.kind === c.kind);
-  const ai = all.find(m => m.id === S.worker.model_id && m.installed) || all.find(m => m.id === defaultId()) || all[0];
+  const ai = aiFor(c.kind), from = c.source;
   if (!ai) return;
-  const most = ai.max_seconds;
-  if (!ai.sizes.includes(c.size)) c.size = ai.sizes[0];
-  options($('make-size'), ai.sizes.map(s => [s, shape(s).join(', ')]), c.size);
+  const most = ai.max_seconds, sizes = ai.sizes.map(s => [s, shape(s).join(', ')]);
+  if (from) sizes.unshift(['auto', 'Like the picture']);
+  if (!sizes.some(s => s[0] === c.size)) c.size = sizes[0][0];
+  options($('make-size'), sizes, c.size);
+  show('make-pic', S.media.some(m => m.kind === c.kind && m.edits));
+  text($('make-pic').lastElementChild, from ? 'Another picture' : 'Change a picture');
+  show('make-source', from);
+  if (from) {
+    if ($('source-img').src !== from.url) $('source-img').src = from.url;
+    text('source-name', from.name);
+    text('source-size', `${from.width} x ${from.height}. Describe what should change.`);
+  }
+  show('make-loras', ai.takes_loras);
+  if (ai.takes_loras) drawLoras(c, ai);
   show('make-length', most);
   if (!most) return;
   c.seconds = Math.min(c.seconds || most, most);
   options($('make-secs'), Array.from({ length: most }, (_, i) => [i + 1, i ? `${i + 1} seconds` : '1 second']), c.seconds);
+}
+
+function drawLoras(c, ai) {
+  const all = fitting(c), on = chosen(c), btn = $('make-loras');
+  text(btn.lastElementChild, on.length ? `LoRAs: ${on.length}` : 'LoRAs');
+  attr(btn, 'aria-expanded', !!c.open);
+  const hint = all.length ? `For ${ai.name}, at most ${LORAS} at once. The strength is from -2 to 2, and 1 is what most are made for.` : `No LoRA for ${ai.name} is installed.`, sign = hint + all.length;
+  if (btn._sign !== sign) { btn._sign = sign; $('loras-hint').replaceChildren(hint + ' ', h('a', { href: '#/models', onclick: () => go('models', 'h-loras') }, 'Get LoRAs')); }
+  const put = (id, v) => { const m = shown.loras ??= new Map(); if (v === null) m.delete(id); else m.set(id, v); drawTry(); };
+  sync('loras-list', all, l => h('li', h('label', h('input', { type: 'checkbox', onchange: e => put(l.id, e.target.checked ? 1 : null) }), h('span', loraName(l))),
+    h('label', h('small', 'Strength'), h('input', { type: 'number', min: -2, max: 2, step: 0.05, onchange: e => { if (e.target.value && e.target.checkValidity()) put(l.id, +e.target.value); else drawTry(); } })),
+    h('small', 'From ' + l.repo + (l.trigger ? `. Put this into the description: ${l.trigger}` : ''))), (li, l) => {
+    const tick = li.children[0].firstElementChild, by = li.children[1], field = by.lastElementChild, used = !!c.loras && c.loras.has(l.id);
+    tick.checked = used;
+    tick.disabled = !used && on.length >= LORAS;
+    show(by, used);
+    if (used && document.activeElement !== field) field.value = c.loras.get(l.id);
+  });
+}
+
+// Takes any picture that the browser can read. It is made smaller here, because the AI works with about one megapixel anyway.
+const PIXELS = 2e6, SEND = 8e6;
+async function takePicture(file) {
+  const c = shown;
+  if (!c || c.kind !== 'image') return;
+  try {
+    let pic;
+    try { pic = await createImageBitmap(file); } catch { throw new Error(`${file.name || 'This'} is not a picture that this browser can read. PNG, JPEG and WebP work.`); }
+    if (Math.max(pic.width, pic.height) > 4 * Math.min(pic.width, pic.height)) throw new Error('This picture is too long and narrow. The long side can be at most four times the short one.');
+    if (Math.min(pic.width, pic.height) < 16) throw new Error('This picture is too small. It needs at least 16 pixels on each side.');
+    const k = Math.min(1, Math.sqrt(PIXELS / (pic.width * pic.height))), width = Math.round(pic.width * k), height = Math.round(pic.height * k);
+    const sheet = Object.assign(h('canvas'), { width, height }), pen = sheet.getContext('2d'), save = (...a) => new Promise(r => sheet.toBlob(r, ...a));
+    pen.fillStyle = '#fff';   // what is transparent becomes white, not black
+    pen.fillRect(0, 0, width, height);
+    pen.imageSmoothingQuality = 'high';
+    pen.drawImage(pic, 0, 0, width, height);
+    pic.close();
+    let blob = await save('image/png');
+    if (blob.size > SEND) blob = await save('image/jpeg', 0.95);
+    const url = await new Promise((ok, no) => { const f = new FileReader(); f.onload = () => ok(f.result); f.onerror = no; f.readAsDataURL(blob); });
+    Object.assign(c, { source: { url, width, height, name: file.name || 'Pasted picture' }, size: 'auto' });
+    drop('picture');
+    announce('The picture is added. Describe what should change.');
+  } catch (e) { return notice('picture', 'bad', e.message || 'The picture could not be read.'); }
+  if (shown === c) { drawTry(); box.focus(); }
+}
+function dropPicture(c) {
+  c.source = null;
+  drawTry();
+  box.focus();
 }
 
 // In parts, because base64 turns into text first and into bytes after that.
@@ -741,13 +848,14 @@ function blobOf(b64, type) {
   return new Blob(parts, { type });
 }
 
-async function make(c, q) {
-  const { thing, gone } = KINDS[c.kind], [w, hi] = q.size.split('x'), stop = new AbortController(), name = thing[0].toUpperCase() + thing.slice(1);
+async function make(c, q, from) {
+  const { thing, gone } = KINDS[c.kind], [w, hi] = q.size === 'auto' ? [1024, Math.round(1024 * from.height / from.width)] : q.size.split('x'), stop = new AbortController(), name = thing[0].toUpperCase() + thing.slice(1);
   const t = c.run = { stop, from: performance.now() }, shot = h('div.shot', h('span.lamp.ok.on'));
-  const el = h('article.turn.made', h('h3.vh', `${name} ${c.count = (c.count || 0) + 1}`), shot, h('p.body', q.prompt));
-  let d, times, url, problem, model = S.worker.model_id;
-  el.style.setProperty('--w', w + 'px');
-  el.style.setProperty('--r', w / hi);
+  const el = h('article.turn.made', h('h3.vh', `${name} ${c.count = (c.count || 0) + 1}`), shot, h('p.body', q.prompt),
+    from && h('div.from', h('img', { src: from.url, alt: '' }), h('span', 'Made from ' + from.name)));
+  let d, times, url, blob, problem, model = S.worker.model_id;
+  const room = (w, hi) => { el.style.setProperty('--w', w + 'px'); el.style.setProperty('--r', w / hi); };
+  room(w, hi);
   if (!c.turns.length) { c.log.replaceChildren(h('p.hint', gone)); $('v-try').classList.remove('fresh'); }
   c.turns.push(t);
   c.log.firstElementChild.after(el);
@@ -761,7 +869,8 @@ async function make(c, q) {
       if (g) { Object.assign(t, { pos: g.position, done: g.done, total: g.total }); phase(t, g.phase); } else { d = x.data[0]; times = x.timings; model = x.model || model; }
       if (shown === c) drawPhase();
     }
-    url = URL.createObjectURL(blobOf(d.b64_json, d.content_type));
+    url = URL.createObjectURL(blob = blobOf(d.b64_json, d.content_type));
+    room(d.width, d.height);
     d.b64_json = null;   // the buttons below keep d
   } catch (e) { problem = e; }
   clearInterval(clock);
@@ -782,9 +891,11 @@ async function make(c, q) {
     shot.replaceWith(c.kind === 'image' ? h('img.shot', { src: url, alt: 'The picture that was made from the description below' }) :
       h('video.shot', { src: url, controls: true, loop: true, muted: true, playsInline: true, autoplay: !matchMedia('(prefers-reduced-motion: reduce)').matches,
         'aria-label': 'The video that was made from the description below' }));
-    el.append(h('p.measured', fact('', fullName(model)), fact('', px, ' ' + form), d.seconds && fact('', d.seconds + ' s', ' long'), fact('seed ', d.seed), fact('made in ', ms < 60000 ? secs(ms) : span(ms)),
+    el.append(h('p.measured', fact('', fullName(model)), fact('', px, ' ' + form), d.seconds && fact('', d.seconds + ' s', ' long'), fact('seed ', d.seed),
+      ...(q.loras || []).map(l => fact('LoRA ', fullName(l.id), ' at ' + num(l.strength, 2))), fact('made in ', ms < 60000 ? secs(ms) : span(ms)),
       times.queue_ms > 500 && fact('', secs(times.queue_ms), ' in the queue')));
     acts.append(button('Save the file', () => h('a', { href: url, download: file }).click(), 'quiet', 'download'));
+    if (c.kind === 'image' && S.media.some(m => m.edits)) acts.append(button('Change this picture', () => takePicture(new File([blob], el.firstElementChild.textContent, { type: d.content_type })), 'quiet', 'image'));
     announce(`The ${thing} is finished.`);
     setSetup(true);
   } else if (stop.signal.aborted) say(`You stopped before the ${thing} was finished.`);
@@ -793,12 +904,12 @@ async function make(c, q) {
     if (model !== S.worker.model_id) return notice('retry', 'info', `Load ${fullName(model)} to retry this description.`);
     drop('retry');
     remove();
-    make(c, q);
+    make(c, q, from);
   })));
   acts.append(button('Use these settings again', () => {
     if (model !== S.worker.model_id) notice('reuse', 'info', `These settings came from ${fullName(model)}. Load it to use the same AI and sizes.`);
     else drop('reuse');
-    Object.assign(c, { size: q.size, seconds: q.seconds, seed: String(d ? d.seed : q.seed ?? '') });
+    Object.assign(c, { size: q.size, seconds: q.seconds, seed: String(d ? d.seed : q.seed ?? ''), source: from, loras: new Map((q.loras || []).map(l => [l.id, l.strength])) });
     $('make-seed').value = c.seed;
     setBox(q.prompt);
     drawTry();
@@ -813,7 +924,7 @@ async function make(c, q) {
 let repo = null;   // the last answer of /api/hf/repo
 const PICK = 'UD-Q4_K_XL';
 const DL = { starting: 'Starting', downloading: 'Downloading', verifying: 'Checking the files', paused: 'Paused', failed: 'Stopped by an error' };
-const packRow = (id, ...btns) => h('li', h('div.what', h('b', kindOf(id) === 'chat' ? nameOf(id) : mediaOf(id).name), h('span', kindOf(id) === 'chat' && packOf(id)), h('span', KINDS[kindOf(id)].tag), h('p.now')), h('div.acts', ...btns));
+const packRow = (id, ...btns) => h('li', h('div.what', h('b', kindOf(id) === 'chat' ? nameOf(id) : fullName(id)), h('span', kindOf(id) === 'chat' && packOf(id)), h('span', KINDS[kindOf(id)].tag), h('p.now')), h('div.acts', ...btns));
 
 // The buttons and the state of a download and of an installed AI. The list of image and video AIs shows both as well.
 function getActs(id) {
@@ -857,6 +968,7 @@ function drawModels() {
   show('loaded-facts', i);
   if (i) facts('loaded-facts', loadedFacts(i));
   if (repo) drawPacks();
+  drawStyles();
 
   show('media-engine', !S.media_engine.ok);
   text('media-engine', `These AIs need a second engine, and it is not ready. ${errText(S.media_engine.error)} You can download the AIs already.`);
@@ -881,12 +993,16 @@ const facts = (dl, all) => sync(dl, Object.keys(all).map(k => [k]), ([k]) => h('
 const loadedFacts = i => ({ ...i.ctx && { 'Context size': num(i.ctx) + ' tokens' }, 'Loaded in': secs(i.load_ms), 'VRAM for the model': mem(i.vram_bytes), ...i.ctx && { 'of that for experts': mem(i.expert_cache_bytes) },
   Memory: i.memory, ...i.ctx && { Drafting: i.draft_tokens ? i.draft_tokens + ' ahead' : 'off' }, 'CPU threads': i.threads });   // image and video AIs have no context
 
+// takes what people paste: a whole address, or an id with the pack behind it
+function repoIn(field) {
+  const name = field.value.trim().replace(/^https?:\/\/[^/]+\//i, '').split(/[?#:]/)[0].split('/').slice(0, 2).join('/');
+  if (!/^[\w.-]+\/[\w.-]+$/.test(name)) return null;
+  return field.value = name;
+}
 async function listPacks(e) {
   if (e) e.preventDefault();
-  // takes what people paste: a whole address, or an id with the pack behind it
-  const name = $('hf-repo').value.trim().replace(/^https?:\/\/[^/]+\//i, '').split(/[?#:]/)[0].split('/').slice(0, 2).join('/'), btn = $('hf-go');
-  if (!/^[\w.-]+\/[\w.-]+$/.test(name)) return text('hf-msg', 'Enter a repository as owner/name, for example unsloth/Qwen4-35B-A3B-GGUF.');
-  $('hf-repo').value = name;
+  const name = repoIn($('hf-repo')), btn = $('hf-go');
+  if (!name) return text('hf-msg', 'Enter a repository as owner/name, for example unsloth/Qwen4-35B-A3B-GGUF.');
   btn.disabled = true;
   text(btn, 'Asking Hugging Face');
   text('hf-msg', '');
@@ -900,6 +1016,48 @@ async function listPacks(e) {
   } catch (x) { repo = null; show('hf-result', false); text('hf-msg', x.message); }
   btn.disabled = false;
   text(btn, 'Show packs');
+}
+
+// ---- LoRAs ----
+let styles = null;   // the last answer of /api/hf/repo for them
+const forAIs = l => l.fits.map(id => mediaOf(id)?.name).filter(Boolean).join(' and ');
+async function listLoras(e) {
+  e.preventDefault();
+  const name = repoIn($('lora-repo')), btn = $('lora-go');
+  if (!name) return text('lora-msg', 'Enter a repository as owner/name, for example Limbicnation/pixel-art-lora.');
+  btn.disabled = true;
+  text(btn, 'Asking Hugging Face');
+  text('lora-msg', '');
+  try {
+    styles = await api('hf/repo?repo=' + encodeURIComponent(name));
+    if (!styles.loras.length) text('lora-msg', 'This repository has no LoRAs that Hephaestus can use. They are files that end in .safetensors.');
+    else if (styles.gated) text('lora-msg', 'The publisher wants people to accept terms on huggingface.co first, so a download may be refused.');
+    announce(styles.loras.length + ' files found.');
+  } catch (x) { styles = null; text('lora-msg', x.message); }
+  btn.disabled = false;
+  text(btn, 'Show LoRAs');
+  drawModels();
+}
+
+function drawStyles() {
+  text('loras-none', S.loras.length ? '' : 'No LoRA is installed.');
+  show('loras-none', !S.loras.length);
+  sync('loras', S.loras, l => h('li', h('div.what', h('b', loraName(l)), h('span'), h('p.now')), h('div.acts', button('Delete', async e => {
+    if (await ask(`Delete the LoRA ${loraName(l)}?`, `This frees ${disk(l.bytes)} on the disk. To use it again you have to download it again.`, 'Delete') && await act(e.target, 'model/delete', { model_id: l.id })) $('h-loras').focus();
+  }))), (row, l) => {
+    text(row.querySelector('span'), 'for ' + (forAIs(l) || 'no AI here'));
+    text(row.querySelector('.now'), list(l.repo, disk(l.bytes), l.license && 'license ' + l.license, l.trigger && `words for the description: ${l.trigger}`));
+  });
+  const all = styles ? styles.loras : [];
+  text('lora-about', !all.length ? '' : list(styles.license ? 'License ' + styles.license : 'The publisher names no license', styles.base_models && 'made for ' + styles.base_models) + '.' + (styles.loras_skipped ? ` ${num(styles.loras_skipped)} more files are not shown.` : ''));
+  show('lora-about', all.length);
+  sync('lora-files', all, p => h('li', h('div.what', h('b', p.file), h('p', disk(p.bytes))), h('span.fit'), h('div.acts', button('Download', e => act(e.target, 'downloads', { id: p.id, action: 'start' })))), (row, p) => {
+    const here = !!loraOf(p.id), dl = S.downloads.find(d => d.id === p.id), [why, ok] = fit(p), f = row.querySelector('.fit'), btn = row.querySelector('button');
+    text(f, here ? 'Installed' : dl ? DL[dl.state] : why);
+    f.classList.toggle('no', !ok && !here && !dl);
+    show(btn, !here && !dl);
+    btn.disabled = !ok;
+  });
 }
 
 function quality(pack) {
@@ -1265,6 +1423,9 @@ const MODE = [
 ];
 
 function drawSettings() {
+  const url = location.origin + '/mcp';
+  text('mcp-url', url);
+  text('mcp-add', `claude mcp add --transport http hephaestus ${url}`);
   const by = k => k === 'vram_reserve_mib' ? 1024 : 1;
   sync('set-load', LOAD, ([k, name, hint, c]) => setting('set-' + k, name, hint, c, (v, e) => save(e, 'settings', { [k]: typeof v === 'number' ? Math.round(v * by(k)) : v })),
     (row, [k, , , c]) => Array.isArray(c) ? options(row.children[2], c[0].map(v => [v, c[1](v)]), S.settings[k], c[1]) : setNumber(row.children[2], +(S.settings[k] / by(k)).toFixed(2)));
@@ -1297,6 +1458,25 @@ on('next-go', 'click', e => e.target._do(e.target));
 on('make-size', 'change', e => { shown.size = e.target.value; });
 on('make-secs', 'change', e => { shown.seconds = +e.target.value; });
 on('make-seed', 'input', e => { shown.seed = e.target.value; });
+on('make-loras', 'click', () => { shown.open = !shown.open; drawTry(); });
+on('make-pic', 'click', () => $('make-file').click());
+on('make-file', 'change', e => { const f = e.target.files[0]; e.target.value = ''; if (f) takePicture(f); });
+on('source-off', 'click', () => dropPicture(shown));
+on('try-text', 'paste', e => {
+  const f = [...e.clipboardData.files].find(x => x.type.startsWith('image/'));
+  if (f && shown.kind === 'image') { e.preventDefault(); takePicture(f); }
+});
+// A picture that misses the page must not replace it, so files are taken everywhere.
+const dragged = e => [...e.dataTransfer?.types || []].includes('Files');
+const mark = on => $('v-try').classList.toggle('drop', on);
+window.addEventListener('dragover', e => { if (dragged(e)) { e.preventDefault(); mark(page === 'try' && shown?.kind === 'image'); } });
+window.addEventListener('dragleave', e => { if (!e.relatedTarget) mark(false); });
+window.addEventListener('drop', e => {
+  if (!dragged(e)) return;
+  e.preventDefault();
+  mark(false);
+  if (page === 'try' && shown?.kind === 'image' && e.dataTransfer.files[0]) takePicture(e.dataTransfer.files[0]);
+});
 on('try-effort', 'change', async e => {
   held.add(e.target);
   await act(null, 'mode/settings', { mode: S.mode, effort: e.target.value });
@@ -1305,6 +1485,9 @@ on('try-effort', 'change', async e => {
 });
 
 on('hf-form', 'submit', listPacks);
+on('lora-form', 'submit', listLoras);
+on('mcp-url-copy', 'click', e => copy($('mcp-url').textContent, e.target));
+on('mcp-add-copy', 'click', e => copy($('mcp-add').textContent, e.target));
 on('dir-open', 'click', () => folderForm(true));
 on('dir-cancel', 'click', () => folderForm(false));
 on('dir-form', 'submit', setFolder);

@@ -30,6 +30,7 @@ typedef struct ffile {
     int64_t     size;
     unsigned    seed;      // decides the content
     const char *raw;       // JSON put into the listing as it is, instead of this file
+    const hp_buf *head;    // how the content begins, or NULL
 } ffile;
 
 typedef struct frepo {
@@ -60,13 +61,17 @@ static unsigned char content(unsigned seed, int64_t i) {
     return (unsigned char)(((uint64_t)i * 2654435761u + seed * 7919u) >> 11 ^ (uint64_t)i);
 }
 
+static unsigned char byte_of(const ffile *f, int64_t i) {
+    return f->head && i < (int64_t)f->head->n ? (unsigned char)f->head->p[i] : content(f->seed, i);
+}
+
 static void sha_of(const ffile *f, char out[65]) {
     hp_sha256 s;
     hp_sha256_init(&s);
     unsigned char b[4096];
     for (int64_t i = 0; i < f->size;) {
         size_t n = 0;
-        while (n < sizeof b && i < f->size) b[n++] = content(f->seed, i++);
+        while (n < sizeof b && i < f->size) b[n++] = byte_of(f, i++);
         hp_sha256_add(&s, b, n);
     }
     hp_sha256_hex(&s, out);
@@ -159,7 +164,7 @@ static bool serve_file(const ffile *f, const hp_https_req *q, hp_https_res *res,
         if (cancelled(q, e)) return false;
         size_t n = 0;
         while (n < sizeof b && from < end) {
-            b[n] = content(f->seed, from++);
+            b[n] = byte_of(f, from++);
             if (fault == CORRUPT && n == 0) b[n] ^= 1;
             n++;
         }
@@ -218,7 +223,8 @@ static bool fake_fetch(const hp_https_req *q, hp_https_res *res, hp_err *e) {
         for (const ffile *k = r->files; k->path || k->raw; k++) {
             char want[600];
             if (k->raw) continue;
-            hp_snprintf(want, sizeof want, "/resolve/%s/%s", r->revision, k->path);
+            hp_snprintf(want, sizeof want, "/resolve/%s/", r->revision);
+            for (const char *c = k->path; *c; c++) hp_snprintf(want + strlen(want), sizeof want - strlen(want), strchr(" ()", *c) ? "%%%02X" : "%c", *c);
             if (strcmp(s, want) == 0) f = k;
         }
     }
@@ -417,13 +423,13 @@ static void check_packs(int line, hp_hf *h, const char *repo, const char *want) 
 // ---- test data ------------------------------------------------------------
 
 static const ffile files_a[] = {
-    {"Q4/m-Q4-00001-of-00002.gguf", 1000003, 1, NULL},
-    {"Q4/m-Q4-00002-of-00002.gguf", 700000, 2, NULL},
-    {"Q2/m-Q2-00001-of-00002.gguf", 500000, 3, NULL},
-    {"Q2/m-Q2-00002-of-00002.gguf", 700000, 2, NULL},      // the same table as in Q4
-    {"m-tiny.gguf", 40000, 4, NULL},                       // smaller than one chunk
-    {"m-one.gguf", CHUNK, 5, NULL},                        // exactly one
-    {"mmproj-F16.gguf", 1000, 6, NULL},
+    {"Q4/m-Q4-00001-of-00002.gguf", 1000003, 1, NULL, NULL},
+    {"Q4/m-Q4-00002-of-00002.gguf", 700000, 2, NULL, NULL},
+    {"Q2/m-Q2-00001-of-00002.gguf", 500000, 3, NULL, NULL},
+    {"Q2/m-Q2-00002-of-00002.gguf", 700000, 2, NULL, NULL},      // the same table as in Q4
+    {"m-tiny.gguf", 40000, 4, NULL, NULL},                       // smaller than one chunk
+    {"m-one.gguf", CHUNK, 5, NULL, NULL},                        // exactly one
+    {"mmproj-F16.gguf", 1000, 6, NULL, NULL},
     {0}};
 static const frepo repo_a = {"acme/m-GGUF", REV_A, false, NULL, files_a};
 #define Q4 "acme/m-GGUF:Q4"
@@ -499,7 +505,7 @@ static void test_real_listing(void) {
     hp_buf b = {0};
     hp_jw w = hp_jw_to(&b);
     CHECK(hp_hf_repo(h, r.name, &w, &e));
-    CHECK(hp_starts(b.p, "{\"repo\":\"unsloth/Qwen4-35B-A3B-GGUF\",\"revision\":\"3260a77d6f04ad2a5b227b1915b6a1d148140fad\",\"license\":\"apache-2.0\",\"gated\":false,\"packs\":["));
+    CHECK(hp_starts(b.p, "{\"repo\":\"unsloth/Qwen4-35B-A3B-GGUF\",\"revision\":\"3260a77d6f04ad2a5b227b1915b6a1d148140fad\",\"license\":\"apache-2.0\",\"gated\":false,\"base_models\":"));
     hp_buf_free(&b);
 
     // every prefix of the answer, and many damaged ones, must fail or parse cleanly
@@ -653,7 +659,7 @@ static void test_download(void) {
 static void test_long_path(void) {
     char dir[1100], deep[600], path[2000];
     hp_err e = {0};
-    static const ffile files[] = {{"m-with-a-rather-long-name-that-makes-the-whole-path-even-longer-than-it-already-was.gguf", 200000, 7, NULL}, {0}};
+    static const ffile files[] = {{"m-with-a-rather-long-name-that-makes-the-whole-path-even-longer-than-it-already-was.gguf", 200000, 7, NULL, NULL}, {0}};
     static const frepo r = {"acme/m-GGUF", REV_A, false, NULL, files};
     srv_reset(&r, NULL);
     hp_snprintf(deep, sizeof deep, "long \xC3\xA9/%0120d/%0120d", 1, 2);
@@ -917,7 +923,7 @@ static void test_hash_mismatch(void) {
 static void test_new_revision(void) {
     char dir[1100];
     static const ffile changed[] = {
-        {"Q4/m-Q4-00001-of-00002.gguf", 1000003, 9, NULL}, {"Q4/m-Q4-00002-of-00002.gguf", 700000, 2, NULL}, {0}};
+        {"Q4/m-Q4-00001-of-00002.gguf", 1000003, 9, NULL, NULL}, {"Q4/m-Q4-00002-of-00002.gguf", 700000, 2, NULL, NULL}, {0}};
     static const frepo repo_b = {"acme/m-GGUF", REV_B, false, NULL, changed};
     srv_reset(&repo_a, NULL);
     hp_atomic_set(&srv.delay_ms, 3);
@@ -1282,10 +1288,10 @@ static void test_damage(void) {
 #define TREE_PIC "pic/(Q8/(ae.safetensors|hephaestus.json|pic-Q8.gguf|text-Q8.gguf|))"
 enum { SIZE_PIC = 600000, SIZE_TEXT = 300000, SIZE_VAE = 200000, SIZE_FILM = 250000, ALL_PIC = SIZE_PIC + SIZE_TEXT + SIZE_VAE };
 
-static const ffile files_pic[] = {{"pic-Q8.gguf", SIZE_PIC, 21, NULL}, {"pic2-Q8.gguf", SIZE_PIC, 22, NULL}, {0}},
-                   files_text[] = {{"text-Q8.gguf", SIZE_TEXT, 23, NULL}, {0}},
-                   files_parts[] = {{"split_files/vae/ae.safetensors", SIZE_VAE, 24, NULL}, {"new/ae.safetensors", SIZE_VAE, 25, NULL}, {0}},
-                   files_film[] = {{"film-Q8.gguf", SIZE_FILM, 26, NULL}, {0}};
+static const ffile files_pic[] = {{"pic-Q8.gguf", SIZE_PIC, 21, NULL, NULL}, {"pic2-Q8.gguf", SIZE_PIC, 22, NULL, NULL}, {0}},
+                   files_text[] = {{"text-Q8.gguf", SIZE_TEXT, 23, NULL, NULL}, {0}},
+                   files_parts[] = {{"split_files/vae/ae.safetensors", SIZE_VAE, 24, NULL, NULL}, {"new/ae.safetensors", SIZE_VAE, 25, NULL, NULL}, {0}},
+                   files_film[] = {{"film-Q8.gguf", SIZE_FILM, 26, NULL, NULL}, {0}};
 static const frepo repo_pic = {"acme/pic", REV_A, false, NULL, files_pic}, repo_text = {"other/text", REV_B, false, NULL, files_text},
                    repo_parts = {"third/parts", REV_C, false, NULL, files_parts}, repo_film = {"acme/film", REV_B, false, NULL, files_film};
 static hp_media sets[2];
@@ -1563,7 +1569,7 @@ static void test_media_outdated(void) {
 // Only the sets of this program may contain such files. llama.cpp could not read them, and nobody has tried them.
 static void test_no_safetensors_for_chat(void) {
     char dir[1100], path[1300], json[600], sha[65];
-    static const ffile mixed[] = {{"model.safetensors", 5000, 31, NULL}, {"Q4/m-Q4.gguf", 5000, 32, NULL}, {"Q4/m-Q4.safetensors", 5000, 33, NULL}, {0}};
+    static const ffile mixed[] = {{"model.safetensors", 5000, 31, NULL, NULL}, {"Q4/m-Q4.gguf", 5000, 32, NULL, NULL}, {"Q4/m-Q4.safetensors", 5000, 33, NULL, NULL}, {0}};
     static const frepo r = {"acme/m-GGUF", REV_A, false, NULL, mixed};
     use_sets();
     srv_reset(&r, NULL);
@@ -1584,6 +1590,106 @@ static void test_no_safetensors_for_chat(void) {
     h = open_at(dir);
     CHECK(!installed(h, Q4) && !*first_of(h, HP_CHAT));
     hp_hf_close(h);
+}
+
+// ---- LoRAs ----------------------------------------------------------------
+
+#define LORA_ID "art/styles:lora-Oil-painting--v2-"
+static hp_buf klein_head, wide_head, model_head;
+enum { SIZE_LORA = 300000 };
+
+// The start of a .safetensors file with layers of FLUX.2 klein.
+static void lora_head(hp_buf *b, const char *end, int width) {
+    hp_buf j = {0};
+    hp_buf_ch(&j, '{');
+    for (int i = 0; i < 20; i++) hp_buf_fmt(&j, "%s\"diffusion_model.single_blocks.%d.linear1.%s\":{\"dtype\":\"F16\",\"shape\":[16,%d],\"data_offsets\":[0,1]}", i ? "," : "", i, end, width);
+    hp_buf_ch(&j, '}');
+    hp_buf_clear(b);
+    for (int i = 0; i < 8; i++) hp_buf_ch(b, (char)(j.n >> 8 * i));
+    hp_buf_add(b, j.p, j.n);
+    hp_buf_free(&j);
+}
+
+static hp_json *repo_json(hp_hf *h, const char *name) {
+    hp_buf b = {0};
+    hp_jw w = hp_jw_to(&b);
+    CHECK(hp_hf_repo(h, name, &w, NULL));
+    hp_json *v = hp_json_parse(hp_buf_cstr(&b), b.n, NULL);
+    CHECK(v != NULL);
+    hp_buf_free(&b);
+    return v;
+}
+
+static void test_loras(void) {
+    static const ffile files[] = {{"Oil painting (v2).safetensors", SIZE_LORA, 31, NULL, &klein_head}, {"too/wide.safetensors", SIZE_LORA, 32, NULL, &wide_head},
+                                  {"model.safetensors", SIZE_LORA, 33, NULL, &model_head}, {"noise.safetensors", SIZE_LORA, 34, NULL, NULL},
+                                  {"m-Q4.gguf", 5000, 35, NULL, NULL}, {"../up.safetensors", 5000, 36, NULL, NULL}, {0}};
+    static const frepo repo = {"art/styles", REV_A, false, NULL, files};
+    const hp_media *klein = hp_media_find("leejet/FLUX.2-klein-4B-GGUF:image-Q8_0"), *other = hp_media_find("leejet/Z-Image-Turbo-GGUF:image-Q8_0");
+    char dir[1100], path[1300];
+    hp_err e = {0};
+    lora_head(&klein_head, "lora_A.weight", 3072);
+    lora_head(&wide_head, "lora_A.weight", 4096);
+    lora_head(&model_head, "weight", 3072);
+    srv_reset(&repo, NULL);
+    hp_hf *h = open_at(new_dir(dir, "loras"));
+    hp_json *v = repo_json(h, repo.name);
+    const hp_json *list = hp_jget(v, "loras"), *x = by_id(list, LORA_ID);
+    CHECK(list && list->len == 4 && hp_jget(v, "packs")->len == 1);
+    CHECK_STR(hp_jstr(x, "file", ""), "Oil painting (v2).safetensors");
+    CHECK(hp_jint(x, "bytes", 0) == SIZE_LORA && !hp_jbool(x, "installed", true) && by_id(list, "art/styles:lora-too-wide"));
+    hp_json_free(v);
+
+    // what does not fit is refused after its first bytes
+    static const char *const no[][2] = {{"art/styles:lora-too-wide", "lora_unfit"}, {"art/styles:lora-model", "not_a_lora"}, {"art/styles:lora-noise", "not_a_lora"}};
+    for (size_t i = 0; i < HP_COUNT(no); i++) {
+        srv.served = 0;
+        CHECK(hp_hf_start(h, no[i][0], &e));
+        dl d = finish(h, no[i][0]);
+        CHECK_STR(d.state, "failed");
+        CHECK_STR(d.code, no[i][1]);
+        CHECK(srv_served() <= 256 * 1024 && !installed(h, no[i][0]));
+        CHECK(hp_hf_cancel(h, no[i][0], &e));
+        d = finish(h, no[i][0]);
+        CHECK_STR(d.state, "none");
+    }
+    CHECK(hp_hf_start(h, LORA_ID, &e));
+    dl d = finish(h, LORA_ID);
+    CHECK_STR(d.state, "none");
+    CHECK_STR(d.code, "");
+    hp_hf_close(h);
+    for (int again = 0; again < 2; again++) {        // also after a restart
+        h = open_at(dir);
+        v = call_json(h, hp_hf_loras);
+        x = by_id(v, LORA_ID);
+        CHECK(v->len == 1 && x);
+        CHECK_STR(hp_jstr(x, "name", ""), "Oil painting (v2)");
+        CHECK_STR(hp_jstr(x, "license", ""), "mit");
+        const hp_json *fits = hp_jget(x, "fits");
+        CHECK(fits && fits->len == 1);
+        CHECK_STR(fits && fits->child ? fits->child->str : "", klein->id);
+        hp_json_free(v);
+        CHECK(!installed(h, LORA_ID));               // it is no model that could be loaded
+        char id[300];
+        CHECK(!hp_hf_find(h, "", HP_CHAT, id, sizeof id) && !hp_hf_find(h, LORA_ID, HP_CHAT, id, sizeof id) && !hp_hf_model_path(h, LORA_ID, path, sizeof path, NULL));
+        CHECK(hp_hf_lora_path(h, LORA_ID, klein, path, sizeof path, &e) && hp_file_size(path) == SIZE_LORA);
+        CHECK(!hp_hf_lora_path(h, LORA_ID, other, path, sizeof path, &e));
+        CHECK_STR(e.code, "bad_request");
+        CHECK(!hp_hf_lora_path(h, "art/styles:lora-none", klein, path, sizeof path, &e));
+        CHECK_STR(e.code, "model_not_found");
+        if (again) {
+            CHECK(hp_hf_delete(h, LORA_ID, &e));
+            v = call_json(h, hp_hf_loras);
+            CHECK(!v->len);
+            hp_json_free(v);
+        }
+        hp_hf_close(h);
+    }
+    CHECK_TREE(dir, "");
+    CHECK(!srv.bad_url);
+    hp_buf_free(&klein_head);
+    hp_buf_free(&wide_head);
+    hp_buf_free(&model_head);
 }
 
 static void test_token(void) {
@@ -1839,6 +1945,7 @@ int main(int argc, char **argv) {
     test_make_room();
     test_stop();
     test_damage();
+    test_loras();                // before the next one, which puts its own media AIs in the list
     test_media_set();
     test_media_shared();
     test_preserve_neighbors();

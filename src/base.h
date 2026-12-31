@@ -120,6 +120,10 @@ void  hp_jw_kint(hp_jw *w, const char *key, int64_t v);
 void  hp_jw_knum(hp_jw *w, const char *key, double v);
 void  hp_jw_kbool(hp_jw *w, const char *key, bool v);
 
+// ---- Base64 ----------------------------------------------------------------
+void hp_base64_add(hp_buf *o, const void *data, size_t n);
+bool hp_base64_decode(const char *s, size_t n, hp_buf *o);   // false, and nothing usable in o, unless every character is right
+
 // ---- SHA-256 --------------------------------------------------------------
 typedef struct hp_sha256 {
     uint32_t h[8];

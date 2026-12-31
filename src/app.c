@@ -272,8 +272,12 @@ static void state(hp_app *a, hp_req *r) {
     hp_hf_downloads(a->hf, &w);
     hp_jw_key(&w, "media");
     hp_hf_media(a->hf, &w);
+    hp_jw_key(&w, "loras");
+    hp_hf_loras(a->hf, &w);
     hp_jw_key(&w, "contexts");
     hp_contexts_json(dir, &w);
+    hp_jw_key(&w, "approvals");
+    hp_desk_json(a->desk, &w);
     hp_jw_end(&w);
     hp_reply_json(r, 200, &b);
     hp_buf_free(&b);
@@ -377,6 +381,10 @@ bool hp_app_load_last(hp_app *a, hp_err *e) {
     return load(a, NULL, e);
 }
 
+bool hp_app_load(hp_app *a, const char *id, hp_err *e) {
+    return load(a, id, e);
+}
+
 static bool do_load(hp_app *a, const hp_json *j, hp_jw *out, hp_err *e) {
     return load(a, hp_jstr(j, "model_id", NULL), e);
 }
@@ -447,6 +455,12 @@ static bool do_context_dir(hp_app *a, const hp_json *j, hp_jw *out, hp_err *e) {
     return ok;
 }
 
+static bool do_approval(hp_app *a, const hp_json *j, hp_jw *out, hp_err *e) {
+    const hp_json *allow = hp_jget(j, "allow");
+    if (!allow || allow->type != HP_JBOOL) return hp_fail(e, "bad_request", "allow must be true or false.");
+    return hp_desk_answer(a->desk, hp_jint(j, "id", 0), allow->b, e);
+}
+
 static const struct { const char *path; action run; } actions[] = {
     {"/api/mode", do_mode},
     {"/api/mode/settings", do_mode_settings},
@@ -459,6 +473,7 @@ static const struct { const char *path; action run; } actions[] = {
     {"/api/bench/cancel", do_bench_cancel},
     {"/api/contexts/save", do_context_save},
     {"/api/contexts/dir", do_context_dir},
+    {"/api/approvals", do_approval},
 };
 
 static void act(hp_app *a, hp_req *r, const hp_req_info *info, action run) {
@@ -556,6 +571,10 @@ void hp_app_handle(hp_req *r, const hp_req_info *info, void *app) {
             hp_chat_completions(a, r, info);
             return;
         }
+        if (!strcmp(p, "/mcp")) {
+            hp_mcp_serve(a, r, info);
+            return;
+        }
         bool image = !strcmp(p, "/v1/images/generations");
         if (image || !strcmp(p, "/v1/videos/generations")) {
             hp_generations(a, r, info, image ? HP_IMAGE : HP_VIDEO);
@@ -581,7 +600,8 @@ void hp_app_handle(hp_req *r, const hp_req_info *info, void *app) {
             }
         }
     }
-    hp_reply_error(r, 404, "not_found", "There is nothing at this address.");
+    if (!strcmp(p, "/mcp")) hp_reply_error(r, 405, "not_supported", "This address takes MCP messages as POST requests.");
+    else hp_reply_error(r, 404, "not_found", "There is nothing at this address.");
 }
 
 // ---- start and end --------------------------------------------------------
@@ -631,6 +651,7 @@ hp_app *hp_app_open(const hp_app_cfg *cfg, hp_err *e) {
     a->model = hp_model_open(&(hp_model_cfg){a->engine_dir, a->media_engine_dir, cache, log});
     hp_model_settings(a->model, &a->opts, a->idle_unload_min * INT64_C(60000));
     a->metrics = hp_metrics_open(a->model);
+    a->desk = hp_desk_open();
     return a;
 fail:
     hp_app_close(a);
@@ -639,11 +660,13 @@ fail:
 
 void hp_app_shutdown(hp_app *a) {
     hp_hf_stop(a->hf);
+    hp_desk_shutdown(a->desk);
     hp_model_shutdown(a->model);
 }
 
 void hp_app_close(hp_app *a) {
     if (!a) return;
+    hp_desk_close(a->desk);
     hp_model_shutdown(a->model);
     if (a->bench_thread) hp_thread_join(a->bench_thread);
     hp_metrics_close(a->metrics);
